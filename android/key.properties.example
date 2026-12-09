@@ -1,0 +1,5 @@
+# Copy file này thành android/key.properties (KHÔNG commit lên Git)
+storePassword=MAT_KHAU_KEYSTORE_CUA_BAN
+keyPassword=MAT_KHAU_KEY_CUA_BAN
+keyAlias=upload
+storeFile=upload-keystore.jks
