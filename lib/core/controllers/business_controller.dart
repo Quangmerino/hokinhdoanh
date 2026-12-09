@@ -10,8 +10,10 @@ import '../api/household_api_service.dart';
 import '../api/order_api_service.dart';
 import '../api/cashflow_api_service.dart';
 import '../api/settings_api_service.dart';
+import '../api/market_price_api_service.dart';
 import '../database/app_database.dart';
 import '../models/models.dart';
+import '../services/location_service.dart';
 import '../storage/token_storage.dart';
 import '../utils/formatters.dart';
 import '../utils/security_helper.dart';
@@ -27,6 +29,10 @@ class BusinessController extends ChangeNotifier {
   late final OrderApiService orderApi = OrderApiService(apiClient: apiClient);
   late final CashflowApiService cashflowApi = CashflowApiService(apiClient: apiClient);
   late final SettingsApiService settingsApi = SettingsApiService(apiClient: apiClient);
+  late final MarketPriceApiService marketPriceApi = MarketPriceApiService(apiClient: apiClient);
+  final LocationService locationService = LocationService();
+
+  static const double lowStockAlertThreshold = 10.0;
 
   BusinessController({ApiClient? client}) : apiClient = client ?? ApiClient() {
     apiClient.onUnauthorized = _handleUnauthorized;
@@ -62,6 +68,18 @@ class BusinessController extends ChangeNotifier {
   // Reports State
   String reportGranularity = 'MONTH'; // 'DAY', 'WEEK', 'MONTH', 'YEAR'
   String reportAnchorDate = AppFormatters.todayIsoDate();
+
+  // Location & Daily Market Price State
+  String userRegion = 'SOUTH'; // NORTH, CENTRAL, SOUTH, HIGHLANDS
+  String userProvince = 'TP. Hồ Chí Minh';
+  bool locationPermissionGranted = false;
+  bool hasPromptedLocation = false;
+  bool isDetectingLocation = false;
+  bool isLoadingMarketPrices = false;
+  String? locationErrorMessage;
+  String? marketPriceErrorMessage;
+  MarketPriceFeed? marketPriceFeed;
+  bool marketAlertRead = false;
 
   bool isInitialized = false;
 
@@ -457,6 +475,91 @@ class BusinessController extends ChangeNotifier {
 
   int get totalSupplierPayable =>
       suppliers.fold(0, (sum, s) => sum + s.payableDebt);
+
+  /// Danh sách mặt hàng có số lượng tồn kho dưới 10 (cảnh báo nhập hàng)
+  List<ProductModel> get criticalLowStockProducts =>
+      products.where((p) => p.stockQty < lowStockAlertThreshold).toList()
+        ..sort((a, b) => a.stockQty.compareTo(b.stockQty));
+
+  int get outOfStockCount => products.where((p) => p.stockQty <= 0).length;
+
+  int get totalInventoryCostValue =>
+      products.fold(0, (sum, p) => sum + (p.stockQty * p.costPrice).round());
+
+  /// Tổng số thông báo chưa đọc (mặt hàng tồn < 10 + bản tin giá thị trường hôm nay)
+  int get totalAlertCount =>
+      criticalLowStockProducts.length +
+      ((marketPriceFeed != null && !marketAlertRead) ? 1 : 0);
+
+  void markMarketAlertRead() {
+    if (!marketAlertRead) {
+      marketAlertRead = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> detectLocationAndLoadMarketPrices({bool requestPermission = true}) async {
+    isDetectingLocation = true;
+    hasPromptedLocation = true;
+    locationErrorMessage = null;
+    notifyListeners();
+
+    final result = await locationService.detectUserLocation(
+      requestPermission: requestPermission,
+    );
+    locationPermissionGranted = result.granted;
+    if (result.granted) {
+      userRegion = result.region;
+      userProvince = result.province;
+      locationErrorMessage = null;
+    } else {
+      locationErrorMessage = result.errorMessage;
+    }
+
+    isDetectingLocation = false;
+    notifyListeners();
+    await loadMarketPrices();
+  }
+
+  Future<void> selectManualRegion(String region, {String? province}) async {
+    userRegion = region;
+    userProvince = province ??
+        (region == 'NORTH'
+            ? 'Hà Nội'
+            : region == 'CENTRAL'
+                ? 'Đà Nẵng'
+                : region == 'HIGHLANDS'
+                    ? 'Đắk Lắk'
+                    : 'TP. Hồ Chí Minh');
+    locationErrorMessage = null;
+    marketAlertRead = false;
+    notifyListeners();
+    await loadMarketPrices();
+  }
+
+  Future<void> loadMarketPrices() async {
+    isLoadingMarketPrices = true;
+    marketPriceErrorMessage = null;
+    notifyListeners();
+    try {
+      final feed = await marketPriceApi.getDailyPrices(
+        region: userRegion,
+        province: userProvince,
+      );
+      if (marketPriceFeed?.updatedDate != feed.updatedDate ||
+          marketPriceFeed?.region != feed.region) {
+        marketAlertRead = false;
+      }
+      marketPriceFeed = feed;
+    } on ApiException catch (e) {
+      marketPriceErrorMessage = e.message;
+    } catch (e) {
+      marketPriceErrorMessage = 'Không thể tải giá thị trường lúc này: $e';
+    } finally {
+      isLoadingMarketPrices = false;
+      notifyListeners();
+    }
+  }
 
   // ==================== TREE & FILTER HELPERS ====================
 

@@ -8,3 +8,4 @@ export 'cart_item_model.dart';
 export 'order_record_model.dart';
 export 'cash_tx_model.dart';
 export 'user_model.dart';
+export 'market_price_model.dart';

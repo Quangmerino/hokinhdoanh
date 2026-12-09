@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ho_kinh_doanh/core/services/location_service.dart';
 import 'package:ho_kinh_doanh/core/utils/security_helper.dart';
 import 'package:ho_kinh_doanh/core/utils/validators.dart';
 import 'package:ho_kinh_doanh/main.dart';
@@ -122,5 +123,23 @@ void main() {
     await ctrl.setThemeMode(ThemeMode.system);
     expect(ctrl.themeMode, ThemeMode.system);
     expect(ctrl.storeConfig.themeMode, 'system');
+  });
+
+  test('Low stock (< 10) alerts and Vietnam region mapping', () {
+    final ctrl = BusinessController();
+    ctrl.products.addAll([
+      const ProductModel(id: 1, sku: 'A', name: 'Hết hàng', categoryId: 1, baseUnit: 'Cái', stockQty: 0, retailPrice: 10000),
+      const ProductModel(id: 2, sku: 'B', name: 'Còn 9', categoryId: 1, baseUnit: 'Cái', stockQty: 9, retailPrice: 10000),
+      const ProductModel(id: 3, sku: 'C', name: 'Còn 10', categoryId: 1, baseUnit: 'Cái', stockQty: 10, retailPrice: 10000),
+    ]);
+
+    expect(ctrl.criticalLowStockProducts.length, 2);
+    expect(ctrl.outOfStockCount, 1);
+    expect(ctrl.totalAlertCount, 2);
+
+    expect(LocationService.mapProvinceToRegion('Hà Nội'), 'NORTH');
+    expect(LocationService.mapProvinceToRegion('Đà Nẵng'), 'CENTRAL');
+    expect(LocationService.mapProvinceToRegion('Đắk Lắk'), 'HIGHLANDS');
+    expect(LocationService.mapProvinceToRegion('TP. Hồ Chí Minh'), 'SOUTH');
   });
 }

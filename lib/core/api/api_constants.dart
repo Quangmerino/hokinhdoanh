@@ -61,4 +61,7 @@ class ApiConstants {
 
   // Store Settings
   static const String settings = '/settings';
+
+  // Daily Regional Market Prices
+  static const String marketPrices = '/market-prices';
 }
