@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/utils/validators.dart';
-import 'login_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   final BusinessController controller;
@@ -72,7 +72,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _handleSendRecoveryCode() async {
-    if (!_step1FormKey.currentState!.validate()) return;
+    if (_isLoading) return;
+    if (_currentStep == 1 && !(_step1FormKey.currentState?.validate() ?? false)) return;
     setState(() => _isLoading = true);
 
     final res = await widget.controller.requestPasswordRecovery(
@@ -80,20 +81,21 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       channel: _selectedChannel,
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (res['success'] == true) {
       setState(() {
-        _simulatedOtp = res['otp'] as String;
-        _destinationInfo = res['destination'] as String;
+        final rawOtp = res['otp'] as String?;
+        _simulatedOtp = (rawOtp != null && rawOtp.isNotEmpty) ? rawOtp : null;
+        _destinationInfo = (res['destination'] as String?) ?? _identifierCtrl.text.trim();
         _currentStep = 2;
       });
       _startCountdown();
     } else {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res['error'] ?? 'Có lỗi xảy ra, vui lòng thử lại!'),
+          content: Text((res['error'] as String?) ?? 'Có lỗi xảy ra, vui lòng thử lại!'),
           backgroundColor: Colors.red.shade700,
           behavior: SnackBarBehavior.floating,
         ),
@@ -102,6 +104,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _handleVerifyOtp() async {
+    if (_isLoading) return;
     final code = _otpCtrl.text.trim();
     if (code.length != 6) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,13 +122,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       identifier: _identifierCtrl.text.trim(),
       code: code,
     );
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (isValid) {
       _countdownTimer?.cancel();
       setState(() => _currentStep = 3);
     } else {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Mã OTP không chính xác hoặc đã hết hạn (5 phút)!'),
@@ -156,6 +159,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
 
     if (success) {
+      if (widget.controller.isAuthenticated) {
+        await widget.controller.logout();
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -164,12 +170,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => LoginScreen(controller: widget.controller),
-        ),
-        (route) => false,
-      );
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -376,8 +377,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Simulated Notification Banner for effortless demo/testing
-        if (_simulatedOtp != null)
+        // Chỉ hiển thị OTP mô phỏng trong chế độ Debug
+        if (kDebugMode && _simulatedOtp != null && _simulatedOtp!.isNotEmpty)
           Container(
             padding: const EdgeInsets.all(12),
             margin: const EdgeInsets.only(bottom: 16),
@@ -466,9 +467,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         SizedBox(
           height: 48,
           child: FilledButton.icon(
-            onPressed: _handleVerifyOtp,
-            icon: const Icon(Icons.check_circle_outline),
-            label: const Text('Xác Thực Mã OTP'),
+            onPressed: _isLoading ? null : _handleVerifyOtp,
+            icon: _isLoading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.check_circle_outline),
+            label: Text(_isLoading ? 'Đang xác thực...' : 'Xác Thực Mã OTP'),
           ),
         ),
         const SizedBox(height: 8),

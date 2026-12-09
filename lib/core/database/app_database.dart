@@ -346,6 +346,51 @@ class LocalSqliteDatabase {
     return createdUser;
   }
 
+  /// Đồng bộ/cập nhật user từ Backend vào SQLite nội bộ mà không lỗi Foreign Key khi đăng nhập lại
+  Future<UserModel> upsertUser(UserModel user, {String? token}) async {
+    final db = await database;
+    final cleanPhone = user.phone.trim();
+    final cleanEmail = user.email.trim().toLowerCase();
+
+    final existing = await db.query(
+      'users',
+      where: 'phone = ? OR LOWER(email) = ?',
+      whereArgs: [cleanPhone, cleanEmail],
+      limit: 1,
+    );
+
+    int localId;
+    if (existing.isNotEmpty) {
+      localId = existing.first['id'] as int;
+      await db.update(
+        'users',
+        {
+          'full_name': user.fullName.trim(),
+          'phone': cleanPhone,
+          'email': cleanEmail,
+          if (user.passwordHash.isNotEmpty) 'password_hash': user.passwordHash,
+          'store_name': user.storeName.trim(),
+          'recovery_channel': user.recoveryChannel,
+        },
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+    } else {
+      localId = await db.insert('users', {
+        'full_name': user.fullName.trim(),
+        'phone': cleanPhone,
+        'email': cleanEmail,
+        'password_hash': user.passwordHash,
+        'store_name': user.storeName.trim(),
+        'recovery_channel': user.recoveryChannel,
+        'created_at': user.createdAt.isNotEmpty ? user.createdAt : DateTime.now().toIso8601String(),
+      });
+    }
+
+    await saveAuthSession(localId, token: token);
+    return user.copyWith(id: localId);
+  }
+
   Future<UserModel?> findUserByIdentifier(String identifier) async {
     final db = await database;
     final clean = identifier.trim().toLowerCase();

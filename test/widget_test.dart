@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ho_kinh_doanh/core/utils/security_helper.dart';
 import 'package:ho_kinh_doanh/core/utils/validators.dart';
 import 'package:ho_kinh_doanh/main.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
   testWidgets('App smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const HoKinhDoanhApp());
     expect(find.byType(HoKinhDoanhApp), findsOneWidget);
@@ -65,16 +69,42 @@ void main() {
     expect(SecurityHelper.verifyPassword('wrong', hash1), isFalse);
   });
 
-  test('Auth Validators', () {
+  test('Auth & Currency Validators', () {
     expect(Validators.requiredEmail(''), isNotNull);
     expect(Validators.requiredEmail('invalid-email'), isNotNull);
     expect(Validators.requiredEmail('test@gmail.com'), isNull);
+    expect(Validators.requiredEmail('shop+1@mybusiness.store'), isNull);
+
+    expect(Validators.phone('+84987654321'), isNull);
+    expect(Validators.phone('0987654321'), isNull);
+    expect(Validators.phone('12345'), isNotNull);
+
+    expect(Validators.nonNegativeCurrency('-50000'), isNotNull);
+    expect(Validators.nonNegativeCurrency('50.000'), isNull);
 
     expect(Validators.password('12345'), isNotNull);
     expect(Validators.password('123456'), isNull);
 
     expect(Validators.confirmPassword('123456', '654321'), isNotNull);
     expect(Validators.confirmPassword('123456', '123456'), isNull);
+  });
+
+  test('BusinessController logout clears all domain state', () async {
+    final ctrl = BusinessController();
+    ctrl.categories.add(const CategoryNode(id: 1, name: 'Test', icon: '📦', materializedPath: '/1/'));
+    ctrl.suppliers.add(const SupplierModel(id: 1, name: 'NCC A'));
+    ctrl.products.add(const ProductModel(id: 1, sku: 'SP1', name: 'SP 1', categoryId: 1, baseUnit: 'Cái', retailPrice: 10000));
+    ctrl.selectedCategoryId = 1;
+    ctrl.selectedSupplierId = 1;
+
+    await ctrl.logout();
+
+    expect(ctrl.isAuthenticated, isFalse);
+    expect(ctrl.categories, isEmpty);
+    expect(ctrl.suppliers, isEmpty);
+    expect(ctrl.products, isEmpty);
+    expect(ctrl.selectedCategoryId, isNull);
+    expect(ctrl.selectedSupplierId, isNull);
   });
 
   test('BusinessController theme mode changes', () async {

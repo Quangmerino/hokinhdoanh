@@ -65,11 +65,12 @@ class CatalogApiService {
     String? name,
     String? icon,
     int? parentId,
+    bool includeParentId = false,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name.trim();
     if (icon != null) body['icon'] = icon.trim();
-    if (parentId != null) body['parentId'] = parentId;
+    if (includeParentId || parentId != null) body['parentId'] = parentId;
 
     final response = await apiClient.patch(
       '${ApiConstants.categories}/$id',

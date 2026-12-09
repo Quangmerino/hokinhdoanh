@@ -48,6 +48,7 @@ class Validators {
 
   static String? nonNegativeCurrency(String? value, [String message = 'Số tiền không được âm']) {
     if (value == null || value.trim().isEmpty) return null;
+    if (value.trim().startsWith('-')) return message;
     final numVal = AppFormatters.parseVnd(value);
     if (numVal < 0) {
       return message;
@@ -58,7 +59,8 @@ class Validators {
   static String? phone(String? value) {
     if (value == null || value.trim().isEmpty) return null;
     final clean = value.replaceAll(RegExp(r'[^0-9+]'), '');
-    if (clean.length < 9 || clean.length > 11) {
+    final digits = clean.startsWith('+84') ? '0${clean.substring(3)}' : clean.replaceAll('+', '');
+    if (digits.length < 9 || digits.length > 11) {
       return 'Số điện thoại không hợp lệ (9-11 chữ số)';
     }
     return null;
@@ -73,7 +75,7 @@ class Validators {
 
   static String? email(String? value) {
     if (value == null || value.trim().isEmpty) return null;
-    final regex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+    final regex = RegExp(r'^[\w\.\-\+]+@([\w-]+\.)+[\w-]{2,}$');
     if (!regex.hasMatch(value.trim())) {
       return 'Địa chỉ email / Gmail không đúng định dạng';
     }

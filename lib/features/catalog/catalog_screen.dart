@@ -33,12 +33,117 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   BusinessController get ctrl => widget.controller;
 
+  Future<void> _confirmDeleteCategory(CategoryNode cat) async {
+    final subtreeIds = ctrl.getCategorySubtreeIds(cat.id);
+    final prodCount = ctrl.products.where((p) => subtreeIds.contains(p.categoryId)).length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Xác nhận xóa danh mục?'),
+        content: Text(
+          prodCount > 0
+              ? 'Danh mục "${cat.name}" hiện đang có $prodCount mặt hàng thuộc nhánh này. '
+                  'Bạn cần chuyển hoặc xóa các mặt hàng trước khi xóa danh mục.'
+              : 'Bạn có chắc chắn muốn xóa danh mục "${cat.name}"${subtreeIds.length > 1 ? " và ${subtreeIds.length - 1} danh mục con" : ""}?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          if (prodCount == 0)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Xóa'),
+            ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final err = await ctrl.deleteCategory(cat.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Đã xóa danh mục "${cat.name}"'),
+        backgroundColor: err != null ? Colors.red.shade700 : Colors.teal.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteSupplier(SupplierModel sup) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Xác nhận xóa Nhà cung cấp?'),
+        content: Text(
+          'Bạn có chắc muốn xóa nhà cung cấp "${sup.name}"?'
+          '${sup.payableDebt > 0 ? '\n⚠️ Lưu ý: Hiện vẫn còn công nợ phải trả ${AppFormatters.formatVnd(sup.payableDebt)}.' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final err = await ctrl.deleteSupplier(sup.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Đã xóa nhà cung cấp "${sup.name}"'),
+        backgroundColor: err != null ? Colors.red.shade700 : Colors.indigo.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteProduct(ProductModel p) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Xác nhận xóa mặt hàng?'),
+        content: Text('Bạn có chắc muốn xóa mặt hàng "${p.name}" (${p.sku}) khỏi kho?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final err = await ctrl.deleteProduct(p.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Đã xóa mặt hàng "${p.name}"'),
+        backgroundColor: err != null ? Colors.red.shade700 : Colors.teal.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final roots = ctrl.categories.where((c) => c.parentId == null).toList();
+    final catIds = ctrl.categories.map((c) => c.id).toSet();
+    final roots = ctrl.categories
+        .where((c) => c.parentId == null || !catIds.contains(c.parentId))
+        .toList();
     final subtreeIds = ctrl.selectedCategoryId != null
         ? ctrl.getCategorySubtreeIds(ctrl.selectedCategoryId)
+        : null;
+
+    final selectedCat = ctrl.selectedCategoryId != null
+        ? ctrl.categories.where((c) => c.id == ctrl.selectedCategoryId).firstOrNull
+        : null;
+    final selectedSup = ctrl.selectedSupplierId != null
+        ? ctrl.suppliers.where((s) => s.id == ctrl.selectedSupplierId).firstOrNull
         : null;
 
     final filteredSuppliers = ctrl.suppliers.where((s) {
@@ -70,16 +175,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
       return true;
     }).toList();
 
+    final hasAnyFilter = selectedCat != null || selectedSup != null || _lowStockOnly || _searchQuery.isNotEmpty;
+
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         // Top Action Bar
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Wrap(
@@ -135,7 +237,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Empty State Onboarding Banner (When user starts with 0 items)
+        // Empty State Onboarding Banner
         if (ctrl.categories.isEmpty && ctrl.suppliers.isEmpty && ctrl.products.isEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -183,11 +285,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
         // Hierarchical Tree Card
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -196,9 +293,11 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      '🌳 Cây Phân Cấp Quản Lý',
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    Text(
+                      ctrl.treeMode == 'category'
+                          ? '🌳 Quản Lý Danh Mục (${ctrl.categories.length})'
+                          : '🚚 Quản Lý Nhà Cung Cấp (${ctrl.suppliers.length})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                     TextButton(
                       onPressed: () => ctrl.selectTreeFilter(categoryId: null, supplierId: null),
@@ -211,7 +310,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   roots.isEmpty
                       ? const Padding(
                           padding: EdgeInsets.all(16),
-                          child: Center(child: Text('Chưa có danh mục nào. Hãy bấm "+ Danh Mục" để tạo.')),
+                          child: Center(child: Text('Chưa có danh mục nào. Hãy bấm "+ Danh mục" để tạo.')),
                         )
                       : Column(
                           children: roots.map((r) => _buildCategoryTreeNode(context, r)).toList(),
@@ -220,7 +319,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   ctrl.suppliers.isEmpty
                       ? const Padding(
                           padding: EdgeInsets.all(16),
-                          child: Center(child: Text('Chưa có Nhà cung cấp nào. Hãy bấm "+ Nhà Cung Cấp" để tạo.')),
+                          child: Center(child: Text('Chưa có Nhà cung cấp nào. Hãy bấm "+ Nhà cung cấp" để tạo.')),
                         )
                       : Column(
                           children: ctrl.suppliers.map((s) => _buildSupplierTreeNode(context, s)).toList(),
@@ -231,13 +330,66 @@ class _CatalogScreenState extends State<CatalogScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Active Suppliers in Selected Branch
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
+        // Active Suppliers in Selected Branch (only when in Category tree mode to avoid duplication)
+        if (ctrl.treeMode == 'category') ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '🚚 Nhà cung cấp thuộc nhánh (${filteredSuppliers.length})',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                      TextButton(
+                        onPressed: () => showSupplierDialog(context, ctrl),
+                        child: const Text('+ Thêm NCC'),
+                      ),
+                    ],
+                  ),
+                  if (filteredSuppliers.isEmpty)
+                    const Text(
+                      'Chưa có nhà cung cấp nào gắn với nhánh này.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    )
+                  else
+                    ...filteredSuppliers.map((s) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const CircleAvatar(child: Text('🚚')),
+                          title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            'SĐT: ${s.phone.isEmpty ? "---" : s.phone} • Nợ phải trả: ${AppFormatters.formatVnd(s.payableDebt)}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Sửa nhà cung cấp',
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                onPressed: () => showSupplierDialog(context, ctrl, editSupplier: s),
+                              ),
+                              IconButton(
+                                tooltip: 'Xóa nhà cung cấp',
+                                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                onPressed: () => _confirmDeleteSupplier(s),
+                              ),
+                            ],
+                          ),
+                        )),
+                ],
+              ),
+            ),
           ),
+          const SizedBox(height: 12),
+        ],
+
+        // Products List in Selected Branch
+        Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -247,56 +399,46 @@ class _CatalogScreenState extends State<CatalogScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '🚚 Nhà cung cấp thuộc nhánh (${filteredSuppliers.length})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      '📦 Danh sách Mặt hàng (${filteredProducts.length}/${ctrl.products.length})',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
-                    TextButton(
-                      onPressed: () => showSupplierDialog(context, ctrl),
-                      child: const Text('+ Thêm NCC'),
-                    ),
+                    if (selectedCat != null || selectedSup != null)
+                      TextButton.icon(
+                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () => ctrl.selectTreeFilter(categoryId: null, supplierId: null),
+                        icon: const Icon(Icons.filter_alt_off, size: 16),
+                        label: const Text('Bỏ lọc nhánh', style: TextStyle(fontSize: 12)),
+                      ),
                   ],
                 ),
-                if (filteredSuppliers.isEmpty)
-                  const Text('Chưa có nhà cung cấp nào trong nhánh này.', style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
-                  ...filteredSuppliers.map((s) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const CircleAvatar(child: Text('🚚')),
-                        title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('SĐT: ${s.phone.isEmpty ? "---" : s.phone} • Nợ phải trả: ${AppFormatters.formatVnd(s.payableDebt)}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              onPressed: () => showSupplierDialog(context, ctrl, editSupplier: s),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                              onPressed: () => ctrl.deleteSupplier(s.id),
-                            ),
-                          ],
+                if (selectedCat != null || selectedSup != null) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (selectedCat != null)
+                        InputChip(
+                          avatar: Text(selectedCat.icon),
+                          label: Text('Danh mục: ${selectedCat.name}', style: const TextStyle(fontSize: 12)),
+                          onDeleted: () => ctrl.selectTreeFilter(
+                            categoryId: null,
+                            supplierId: ctrl.selectedSupplierId,
+                          ),
                         ),
-                      )),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Products List in Selected Branch
-        Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+                      if (selectedSup != null)
+                        InputChip(
+                          avatar: const Text('🚚'),
+                          label: Text('NCC: ${selectedSup.name}', style: const TextStyle(fontSize: 12)),
+                          onDeleted: () => ctrl.selectTreeFilter(
+                            categoryId: ctrl.selectedCategoryId,
+                            supplierId: null,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -339,13 +481,38 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (filteredProducts.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: Text('Chưa có mặt hàng nào. Hãy bấm "+ Mặt Hàng Mới" để tự thêm.')),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Text(
+                            ctrl.products.isEmpty
+                                ? 'Chưa có mặt hàng nào. Hãy bấm "+ Mặt hàng" để tự thêm.'
+                                : 'Không có mặt hàng nào khớp với bộ lọc hiện tại.',
+                            textAlign: TextAlign.center,
+                          ),
+                          if (hasAnyFilter && ctrl.products.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _lowStockOnly = false;
+                                });
+                                ctrl.selectTreeFilter(categoryId: null, supplierId: null);
+                              },
+                              icon: const Icon(Icons.clear_all, size: 16),
+                              label: Text('Xem tất cả ${ctrl.products.length} mặt hàng'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   )
                 else
                   ...filteredProducts.map((p) {
-                    final isDark = Theme.of(context).brightness == Brightness.dark;
                     final cat = ctrl.categories.where((c) => c.id == p.categoryId).firstOrNull;
                     final sup = ctrl.suppliers.where((s) => s.id == p.primarySupplierId).firstOrNull;
                     final isLow = p.stockQty <= p.minStock;
@@ -440,7 +607,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                   const SizedBox(width: 4),
                                   TextButton.icon(
                                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                                    onPressed: () => ctrl.deleteProduct(p.id),
+                                    onPressed: () => _confirmDeleteProduct(p),
                                     icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
                                     label: const Text('Xóa', style: TextStyle(color: Colors.red)),
                                   ),
@@ -522,35 +689,71 @@ class _CatalogScreenState extends State<CatalogScreen> {
             dense: true,
             onTap: () => ctrl.selectTreeFilter(categoryId: cat.id, supplierId: null),
             leading: Text(cat.icon, style: const TextStyle(fontSize: 18)),
-            title: Text('${cat.name} ($prodCount SP)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            title: Text(
+              '${cat.name} ($prodCount SP)',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: 'Thêm nhánh con',
-                  icon: const Icon(Icons.add_circle_outline, size: 18, color: Colors.teal),
-                  onPressed: () => showCategoryDialog(context, ctrl, defaultParentId: cat.id),
-                ),
-                IconButton(
-                  tooltip: 'Sửa danh mục',
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: () => showCategoryDialog(context, ctrl, editCategory: cat),
-                ),
-                IconButton(
-                  tooltip: 'Xóa danh mục',
-                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                  onPressed: () => ctrl.deleteCategory(cat.id),
-                ),
-                IconButton(
-                  icon: Icon(isExp ? Icons.expand_less : Icons.expand_more, size: 18),
-                  onPressed: () => ctrl.toggleNodeExpand(nodeKey),
+                if (directSups.isNotEmpty || children.isNotEmpty)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(isExp ? Icons.expand_less : Icons.expand_more, size: 18),
+                    onPressed: () => ctrl.toggleNodeExpand(nodeKey),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'Thao tác danh mục',
+                  icon: const Icon(Icons.more_vert, size: 18),
+                  onSelected: (action) {
+                    if (action == 'add_child') {
+                      showCategoryDialog(context, ctrl, defaultParentId: cat.id);
+                    } else if (action == 'edit') {
+                      showCategoryDialog(context, ctrl, editCategory: cat);
+                    } else if (action == 'delete') {
+                      _confirmDeleteCategory(cat);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'add_child',
+                      child: Row(
+                        children: [
+                          Icon(Icons.add_circle_outline, size: 18, color: Colors.teal),
+                          SizedBox(width: 8),
+                          Text('Thêm danh mục con'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('Sửa danh mục'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Xóa danh mục', style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
           if (isExp && (directSups.isNotEmpty || children.isNotEmpty))
             Padding(
-              padding: const EdgeInsets.only(left: 20, right: 8, bottom: 8),
+              padding: const EdgeInsets.only(left: 16, right: 8, bottom: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -600,8 +803,24 @@ class _CatalogScreenState extends State<CatalogScreen> {
         leading: const Text('🚚', style: TextStyle(fontSize: 18)),
         title: Text(sup.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
         subtitle: Text(
-          supCats.isEmpty ? 'Chưa gắn danh mục' : supCats.map((c) => '${c.icon} ${c.name}').join(' • '),
+          '${sup.phone.isEmpty ? "Chưa có SĐT" : sup.phone} • Nợ: ${AppFormatters.formatVnd(sup.payableDebt)}'
+          '${supCats.isNotEmpty ? "\n${supCats.map((c) => "${c.icon} ${c.name}").join(" • ")}" : ""}',
           style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade700),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'Sửa nhà cung cấp',
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: () => showSupplierDialog(context, ctrl, editSupplier: sup),
+            ),
+            IconButton(
+              tooltip: 'Xóa nhà cung cấp',
+              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+              onPressed: () => _confirmDeleteSupplier(sup),
+            ),
+          ],
         ),
       ),
     );

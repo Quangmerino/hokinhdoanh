@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'api_constants.dart';
 import 'api_exception.dart';
@@ -8,8 +7,10 @@ import 'api_exception.dart';
 class ApiClient {
   final http.Client _client;
   String? _accessToken;
+  void Function()? onUnauthorized;
 
-  ApiClient({http.Client? httpClient}) : _client = httpClient ?? http.Client();
+  ApiClient({http.Client? httpClient, this.onUnauthorized})
+      : _client = httpClient ?? http.Client();
 
   String? get accessToken => _accessToken;
 
@@ -44,84 +45,63 @@ class ApiClient {
 
   static const Duration defaultTimeout = Duration(seconds: 45);
 
-  Future<dynamic> get(String endpoint, {Map<String, dynamic>? queryParams}) async {
+  Future<dynamic> _sendRequest(Future<http.Response> Function() requestFn) async {
     try {
-      final uri = _buildUri(endpoint, queryParams);
-      final response = await _client
-          .get(uri, headers: _buildHeaders())
-          .timeout(defaultTimeout);
+      final response = await requestFn().timeout(defaultTimeout);
       return _processResponse(response);
-    } on SocketException {
-      throw const ApiException(
-        message: 'Không thể kết nối đến máy chủ backend. Vui lòng kiểm tra mạng hoặc khởi động backend.',
-        statusCode: 0,
-      );
     } on TimeoutException {
       throw const ApiException(
         message: 'Máy chủ phản hồi quá thời gian chờ (Server đang khởi động sau thời gian nghỉ). Vui lòng thử lại.',
         statusCode: 408,
       );
+    } on http.ClientException {
+      throw const ApiException(
+        message: 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng.',
+        statusCode: 0,
+      );
     } catch (e) {
       if (e is ApiException) rethrow;
-      throw ApiException(message: 'Lỗi kết nối: ${e.toString()}');
+      final msg = e.toString();
+      if (msg.contains('SocketException') || msg.contains('Failed host lookup')) {
+        throw const ApiException(
+          message: 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra kết nối mạng.',
+          statusCode: 0,
+        );
+      }
+      throw ApiException(message: 'Lỗi kết nối: $msg', statusCode: 0);
     }
+  }
+
+  Future<dynamic> get(String endpoint, {Map<String, dynamic>? queryParams}) async {
+    final uri = _buildUri(endpoint, queryParams);
+    return _sendRequest(() => _client.get(uri, headers: _buildHeaders()));
   }
 
   Future<dynamic> post(String endpoint, {Map<String, dynamic>? body}) async {
-    try {
-      final uri = _buildUri(endpoint);
-      final response = await _client
-          .post(
-            uri,
-            headers: _buildHeaders(),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(defaultTimeout);
-      return _processResponse(response);
-    } on SocketException {
-      throw const ApiException(
-        message: 'Không thể kết nối đến máy chủ backend. Vui lòng kiểm tra backend đang chạy.',
-        statusCode: 0,
-      );
-    } on TimeoutException {
-      throw const ApiException(
-        message: 'Máy chủ phản hồi quá thời gian chờ (Server đang khởi động sau thời gian nghỉ). Vui lòng thử lại.',
-        statusCode: 408,
-      );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw ApiException(message: 'Lỗi kết nối: ${e.toString()}');
-    }
+    final uri = _buildUri(endpoint);
+    return _sendRequest(
+      () => _client.post(
+        uri,
+        headers: _buildHeaders(),
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
   }
 
   Future<dynamic> patch(String endpoint, {Map<String, dynamic>? body}) async {
-    try {
-      final uri = _buildUri(endpoint);
-      final response = await _client
-          .patch(
-            uri,
-            headers: _buildHeaders(),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(defaultTimeout);
-      return _processResponse(response);
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw ApiException(message: 'Lỗi: ${e.toString()}');
-    }
+    final uri = _buildUri(endpoint);
+    return _sendRequest(
+      () => _client.patch(
+        uri,
+        headers: _buildHeaders(),
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
   }
 
   Future<dynamic> delete(String endpoint) async {
-    try {
-      final uri = _buildUri(endpoint);
-      final response = await _client
-          .delete(uri, headers: _buildHeaders())
-          .timeout(defaultTimeout);
-      return _processResponse(response);
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw ApiException(message: 'Lỗi: ${e.toString()}');
-    }
+    final uri = _buildUri(endpoint);
+    return _sendRequest(() => _client.delete(uri, headers: _buildHeaders()));
   }
 
   dynamic _processResponse(http.Response response) {
@@ -134,6 +114,10 @@ class ApiClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return decoded;
+    }
+
+    if (response.statusCode == 401 && _accessToken != null && _accessToken!.isNotEmpty) {
+      onUnauthorized?.call();
     }
 
     String errorMessage = 'Đã có lỗi xảy ra (${response.statusCode})';

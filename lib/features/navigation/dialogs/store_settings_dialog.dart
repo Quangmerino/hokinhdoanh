@@ -5,15 +5,23 @@ import '../../../core/models/models.dart';
 import '../../../core/utils/validators.dart';
 
 void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
-  final formKey = GlobalKey<FormState>();
-  final nameCtrl = TextEditingController(text: ctrl.storeConfig.storeName);
-  final subCtrl = TextEditingController(text: ctrl.storeConfig.storeSubtitle);
-  final bankCtrl = TextEditingController(text: ctrl.storeConfig.bankName);
-  final accCtrl = TextEditingController(text: ctrl.storeConfig.bankAccount);
-  final holderCtrl = TextEditingController(text: ctrl.storeConfig.bankHolder);
-  String selectedTheme = ctrl.storeConfig.themeMode;
+  showDialog(
+    context: context,
+    builder: (_) => _StoreSettingsDialog(ctrl: ctrl),
+  );
+}
 
-  const commonBanks = [
+class _StoreSettingsDialog extends StatefulWidget {
+  final BusinessController ctrl;
+
+  const _StoreSettingsDialog({required this.ctrl});
+
+  @override
+  State<_StoreSettingsDialog> createState() => _StoreSettingsDialogState();
+}
+
+class _StoreSettingsDialogState extends State<_StoreSettingsDialog> {
+  static const _commonBanks = [
     'MB Bank',
     'Vietcombank',
     'Techcombank',
@@ -28,28 +36,98 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
     'HDBank',
   ];
 
-  showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: Color(0xFFE0F2F1),
-              child: Icon(Icons.storefront, color: Color(0xFF0F766E)),
-            ),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Cài Đặt Cửa Hàng & VietQR',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _subCtrl;
+  late final TextEditingController _accCtrl;
+  late final TextEditingController _holderCtrl;
+  late String _selectedBank;
+  late String _selectedTheme;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = widget.ctrl.storeConfig;
+    _nameCtrl = TextEditingController(text: cfg.storeName);
+    _subCtrl = TextEditingController(text: cfg.storeSubtitle);
+    _accCtrl = TextEditingController(text: cfg.bankAccount);
+    _holderCtrl = TextEditingController(text: cfg.bankHolder);
+    _selectedBank = _commonBanks.contains(cfg.bankName) ? cfg.bankName : _commonBanks.first;
+    _selectedTheme = cfg.themeMode;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _subCtrl.dispose();
+    _accCtrl.dispose();
+    _holderCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (_isSaving || !_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    final err = await widget.ctrl.updateStoreConfig(StoreConfig(
+      storeName: _nameCtrl.text.trim().isEmpty ? 'HỘ KINH DOANH CỦA TÔI' : _nameCtrl.text.trim(),
+      storeSubtitle: _subCtrl.text.trim(),
+      bankName: _selectedBank,
+      bankAccount: _accCtrl.text.trim(),
+      bankHolder: _holderCtrl.text.trim().toUpperCase(),
+      themeMode: _selectedTheme,
+    ));
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Lỗi cập nhật cài đặt: $err'),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
         ),
-        content: Form(
-          key: formKey,
+      );
+      return;
+    }
+
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã cập nhật thông tin cửa hàng & VietQR!'),
+        backgroundColor: Color(0xFF0F766E),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: isDark ? Colors.teal.shade900 : const Color(0xFFE0F2F1),
+            child: Icon(Icons.storefront, color: isDark ? Colors.tealAccent : const Color(0xFF0F766E)),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Text(
+              'Cài Đặt Cửa Hàng & VietQR',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Form(
+          key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             child: Column(
@@ -57,7 +135,7 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
-                  controller: nameCtrl,
+                  controller: _nameCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Tên Cửa Hàng / Hộ Kinh Doanh *',
                     hintText: 'VD: Cửa Hàng Tạp Hóa Minh Quang',
@@ -68,7 +146,7 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: subCtrl,
+                  controller: _subCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Mô tả / Ngành nghề kinh doanh',
                     hintText: 'VD: Tạp hóa tổng hợp • Bán buôn & bán lẻ',
@@ -82,23 +160,21 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 const SizedBox(height: 8),
-
-                // Ngân hàng
                 DropdownButtonFormField<String>(
-                  initialValue: commonBanks.contains(bankCtrl.text) ? bankCtrl.text : commonBanks.first,
+                  initialValue: _selectedBank,
                   decoration: const InputDecoration(
                     labelText: 'Tên Ngân hàng',
                     prefixIcon: Icon(Icons.account_balance),
                     border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
-                  items: commonBanks.map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
-                  onChanged: (v) => setDialogState(() => bankCtrl.text = v ?? 'MB Bank'),
+                  items: _commonBanks.map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedBank = v);
+                  },
                 ),
                 const SizedBox(height: 12),
-
-                // Số tài khoản
                 TextFormField(
-                  controller: accCtrl,
+                  controller: _accCtrl,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
                     labelText: 'Số tài khoản ngân hàng',
@@ -108,10 +184,8 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // Chủ tài khoản
                 TextFormField(
-                  controller: holderCtrl,
+                  controller: _holderCtrl,
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
                     labelText: 'Tên Chủ tài khoản (viết hoa không dấu)',
@@ -145,8 +219,8 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                       icon: Icon(Icons.dark_mode, size: 16),
                     ),
                   ],
-                  selected: {selectedTheme},
-                  onSelectionChanged: (v) => setDialogState(() => selectedTheme = v.first),
+                  selected: {_selectedTheme},
+                  onSelectionChanged: (v) => setState(() => _selectedTheme = v.first),
                 ),
                 const SizedBox(height: 16),
                 const Text(
@@ -157,23 +231,25 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE0F2F1),
+                    color: isDark ? Colors.teal.shade900.withValues(alpha: 0.35) : const Color(0xFFE0F2F1),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFF0F766E).withOpacity(0.3)),
+                    border: Border.all(
+                      color: (isDark ? Colors.tealAccent : const Color(0xFF0F766E)).withValues(alpha: 0.35),
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.cloud_done, size: 18, color: Color(0xFF0F766E)),
-                          SizedBox(width: 8),
+                          Icon(Icons.cloud_done, size: 18, color: isDark ? Colors.tealAccent : const Color(0xFF0F766E)),
+                          const SizedBox(width: 8),
                           Text(
                             'LIVE PRODUCTION (Render Cloud)',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
-                              color: Color(0xFF0F766E),
+                              color: isDark ? Colors.tealAccent : const Color(0xFF0F766E),
                             ),
                           ),
                         ],
@@ -181,10 +257,10 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
                       const SizedBox(height: 4),
                       Text(
                         ApiConstants.baseUrl,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontFamily: 'monospace',
-                          color: Color(0xFF134E4A),
+                          color: isDark ? Colors.white70 : const Color(0xFF134E4A),
                         ),
                       ),
                     ],
@@ -194,33 +270,20 @@ void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
             ),
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
-          FilledButton.icon(
-            icon: const Icon(Icons.check, size: 18),
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              ctrl.updateStoreConfig(StoreConfig(
-                storeName: nameCtrl.text.trim().isEmpty ? 'HỘ KINH DOANH CỦA TÔI' : nameCtrl.text.trim(),
-                storeSubtitle: subCtrl.text.trim(),
-                bankName: bankCtrl.text.trim(),
-                bankAccount: accCtrl.text.trim(),
-                bankHolder: holderCtrl.text.trim(),
-                themeMode: selectedTheme,
-              ));
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Đã cập nhật thông tin cửa hàng & VietQR!'),
-                  backgroundColor: Color(0xFF0F766E),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            label: const Text('Lưu Cài Đặt'),
-          ),
-        ],
       ),
-    ),
-  );
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton.icon(
+          icon: _isSaving
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.check, size: 18),
+          onPressed: _isSaving ? null : _handleSave,
+          label: Text(_isSaving ? 'Đang lưu...' : 'Lưu Cài Đặt'),
+        ),
+      ],
+    );
+  }
 }

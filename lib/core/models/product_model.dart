@@ -44,15 +44,20 @@ class ProductModel {
   String get formattedStock {
     if (hasPackUnit && packRate != 1.0) {
       if (packRate > 1.0) {
-        final fullPacks = (stockQty / packRate).floor();
-        final rem = double.parse((stockQty % packRate).toStringAsFixed(1));
+        int fullPacks = (stockQty / packRate).floor();
+        double rem = double.parse((stockQty - fullPacks * packRate).toStringAsFixed(1));
+        if (rem >= packRate) {
+          fullPacks += 1;
+          rem = 0;
+        }
         if (rem > 0) {
           return '$stockQty $baseUnit ($fullPacks $packUnitName + $rem $baseUnit)';
         }
         return '$stockQty $baseUnit ($fullPacks $packUnitName)';
       } else {
-        final totalSubUnits = (stockQty / packRate).round();
-        return '$stockQty $baseUnit (~$totalSubUnits $packUnitName)';
+        final totalSubUnits = double.parse((stockQty / packRate).toStringAsFixed(1));
+        final subLabel = totalSubUnits % 1 == 0 ? totalSubUnits.toInt().toString() : totalSubUnits.toString();
+        return '$stockQty $baseUnit (~$subLabel $packUnitName)';
       }
     }
     return '$stockQty $baseUnit';

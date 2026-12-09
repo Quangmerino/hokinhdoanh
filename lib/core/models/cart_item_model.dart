@@ -14,7 +14,7 @@ class CartItemModel {
   });
 
   double get baseDeductionQty =>
-      usePackUnit ? double.parse((qty * product.packRate).toStringAsFixed(2)) : qty;
+      usePackUnit ? double.parse((qty * product.packRate).toStringAsFixed(4)) : qty;
 
   String get unitLabel => usePackUnit ? product.packUnitName : product.baseUnit;
 

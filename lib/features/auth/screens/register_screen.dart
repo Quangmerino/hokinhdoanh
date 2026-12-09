@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/utils/validators.dart';
-import '../../navigation/main_navigation_shell.dart';
 
 class RegisterScreen extends StatefulWidget {
   final BusinessController controller;
@@ -63,10 +62,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       recoveryChannel: _recoveryChannel,
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (error == null) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('🎉 Chào mừng ${_fullNameCtrl.text.trim()}! Đăng ký tài khoản thành công.'),
@@ -74,14 +73,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => MainNavigationShell(controller: widget.controller),
-        ),
-        (route) => false,
-      );
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error),

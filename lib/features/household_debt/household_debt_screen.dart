@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/controllers/business_controller.dart';
+import '../../core/models/models.dart';
 import '../../core/utils/formatters.dart';
 import 'dialogs/collect_debt_dialog.dart';
 import 'dialogs/household_dialog.dart';
@@ -15,13 +16,86 @@ class HouseholdDebtScreen extends StatefulWidget {
 }
 
 class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+  String _filterMode = 'ALL'; // 'ALL', 'DEBT', 'SHELL'
+  int? _lastLoadedLedgerHhId;
+
   BusinessController get ctrl => widget.controller;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _ensureLedgerLoaded(HouseholdModel? hh) {
+    if (hh == null) return;
+    if (_lastLoadedLedgerHhId != hh.id) {
+      _lastLoadedLedgerHhId = hh.id;
+      if (hh.ledger.isEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ctrl.loadHouseholdLedger(hh.id);
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmDeleteHousehold(HouseholdModel hh) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Xác nhận xóa Hộ Gia Đình?'),
+        content: Text(
+          'Bạn có chắc chắn muốn xóa sổ nợ của "${hh.name}"?'
+          '${hh.currentDebt > 0 ? '\n⚠️ Cảnh báo: Hộ này vẫn còn dư nợ ${AppFormatters.formatVnd(hh.currentDebt)}!' : ''}'
+          '${hh.containerOwed > 0 ? '\n⚠️ Cảnh báo: Hộ này vẫn đang giữ ${hh.containerOwed} vỏ bình/két!' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final err = await ctrl.deleteHousehold(hh.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? 'Đã xóa sổ nợ của "${hh.name}"'),
+        backgroundColor: err != null ? Colors.red.shade700 : Colors.teal.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final filteredHouseholds = ctrl.households.where((h) {
+      if (_filterMode == 'DEBT' && h.currentDebt <= 0) return false;
+      if (_filterMode == 'SHELL' && h.containerOwed <= 0) return false;
+      if (_searchQuery.isNotEmpty) {
+        final q = _searchQuery.toLowerCase();
+        if (!h.name.toLowerCase().contains(q) &&
+            !h.headName.toLowerCase().contains(q) &&
+            !h.phone.toLowerCase().contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
     final selectedHh = ctrl.households.where((h) => h.id == ctrl.selectedHouseholdId).firstOrNull ??
+        filteredHouseholds.firstOrNull ??
         ctrl.households.firstOrNull;
+
+    _ensureLedgerLoaded(selectedHh);
 
     return ListView(
       padding: const EdgeInsets.all(12),
@@ -52,11 +126,6 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
 
         // Household List Card
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -65,10 +134,10 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        '👨‍👩‍👧‍👦 Danh Sách Hộ Gia Đình',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        '👨‍👩‍👧‍👦 Danh Sách Hộ Gia Đình (${filteredHouseholds.length}/${ctrl.households.length})',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                     ),
                     FilledButton.icon(
@@ -79,20 +148,79 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                if (ctrl.households.isNotEmpty) ...[
+                  SizedBox(
+                    height: 40,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Tìm tên hộ, chủ hộ, SĐT...',
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Tất cả', style: TextStyle(fontSize: 11)),
+                        selected: _filterMode == 'ALL',
+                        onSelected: (_) => setState(() => _filterMode = 'ALL'),
+                      ),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Đang nợ tiền', style: TextStyle(fontSize: 11)),
+                        selected: _filterMode == 'DEBT',
+                        onSelected: (_) => setState(() => _filterMode = 'DEBT'),
+                      ),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        label: const Text('Đang giữ vỏ', style: TextStyle(fontSize: 11)),
+                        selected: _filterMode == 'SHELL',
+                        onSelected: (_) => setState(() => _filterMode = 'SHELL'),
+                      ),
+                    ],
+                  ),
+                ],
                 const Divider(),
                 if (ctrl.households.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(20),
                     child: Center(child: Text('Chưa có Hộ gia đình nào. Hãy bấm "+ Thêm Hộ GĐ" để tự tạo sổ nợ.')),
                   )
+                else if (filteredHouseholds.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: Text('Không có Hộ gia đình nào khớp bộ lọc.')),
+                  )
                 else
-                  ...ctrl.households.map((h) {
+                  ...filteredHouseholds.map((h) {
                     final isSelected = selectedHh?.id == h.id;
                     return ListTile(
                       selected: isSelected,
                       selectedTileColor: isDark ? Colors.teal.shade900.withValues(alpha: 0.3) : Colors.teal.shade50,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      onTap: () => setState(() => ctrl.selectedHouseholdId = h.id),
+                      onTap: () {
+                        setState(() => ctrl.selectedHouseholdId = h.id);
+                        _lastLoadedLedgerHhId = h.id;
+                        ctrl.loadHouseholdLedger(h.id);
+                      },
                       title: Text(h.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text('Chủ hộ: ${h.headName} • SĐT: ${h.phone.isEmpty ? "---" : h.phone}'),
                       trailing: Column(
@@ -121,11 +249,6 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
         // Selected Household Ledger Detail
         if (selectedHh != null)
           Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -141,12 +264,19 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Tải lại lịch sử công nợ',
+                        icon: const Icon(Icons.refresh, size: 18),
+                        onPressed: () => ctrl.loadHouseholdLedger(selectedHh.id),
+                      ),
+                      IconButton(
+                        tooltip: 'Sửa thông tin hộ',
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         onPressed: () => showHouseholdDialog(context, ctrl, editHh: selectedHh),
                       ),
                       IconButton(
+                        tooltip: 'Xóa hộ gia đình',
                         icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                        onPressed: () => ctrl.deleteHousehold(selectedHh.id),
+                        onPressed: () => _confirmDeleteHousehold(selectedHh),
                       ),
                     ],
                   ),
@@ -184,7 +314,10 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        title: Text('${entry.dateStr} • 👤 ${entry.actorName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        title: Text(
+                          '${entry.dateStr} • 👤 ${entry.actorName}',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
                         subtitle: Text(entry.description, style: const TextStyle(fontSize: 12)),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,

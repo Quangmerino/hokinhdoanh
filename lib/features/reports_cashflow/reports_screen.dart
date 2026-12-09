@@ -15,80 +15,205 @@ class ReportsCashflowScreen extends StatefulWidget {
 class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
   BusinessController get ctrl => widget.controller;
 
+  DateTime _parseAnchorDate(String iso) {
+    return DateTime.tryParse(iso) ?? DateTime.now();
+  }
+
+  String _toIsoDate(DateTime d) {
+    return '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+  }
+
+  bool _matchesPeriod(String dateStr, String anchorIso, String gran) {
+    if (dateStr.length < 10) return false;
+    final prefix = dateStr.substring(0, 10);
+    if (gran == 'DAY') return prefix == anchorIso;
+    if (gran == 'MONTH') return prefix.startsWith(anchorIso.substring(0, 7));
+    if (gran == 'YEAR') return prefix.startsWith(anchorIso.substring(0, 4));
+    if (gran == 'WEEK') {
+      final anchorDate = _parseAnchorDate(anchorIso);
+      final monday = DateTime(anchorDate.year, anchorDate.month, anchorDate.day)
+          .subtract(Duration(days: anchorDate.weekday - 1));
+      final sunday = monday.add(const Duration(days: 6));
+      final itemDate = DateTime.tryParse(prefix);
+      if (itemDate == null) return false;
+      return !itemDate.isBefore(monday) && !itemDate.isAfter(sunday);
+    }
+    return true;
+  }
+
+  String _formatPeriodLabel(String anchorIso, String gran) {
+    final d = _parseAnchorDate(anchorIso);
+    if (gran == 'DAY') {
+      return 'Ngày ${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    }
+    if (gran == 'WEEK') {
+      final monday = DateTime(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
+      final sunday = monday.add(const Duration(days: 6));
+      return 'Tuần ${monday.day.toString().padLeft(2, '0')}/${monday.month.toString().padLeft(2, '0')} – ${sunday.day.toString().padLeft(2, '0')}/${sunday.month.toString().padLeft(2, '0')}/${sunday.year}';
+    }
+    if (gran == 'MONTH') {
+      return 'Tháng ${d.month.toString().padLeft(2, '0')}/${d.year}';
+    }
+    return 'Năm ${d.year}';
+  }
+
+  void _shiftPeriod(int delta) {
+    final d = _parseAnchorDate(ctrl.reportAnchorDate);
+    DateTime next;
+    switch (ctrl.reportGranularity) {
+      case 'DAY':
+        next = d.add(Duration(days: delta));
+        break;
+      case 'WEEK':
+        next = d.add(Duration(days: delta * 7));
+        break;
+      case 'MONTH':
+        next = DateTime(d.year, d.month + delta, 1);
+        break;
+      case 'YEAR':
+      default:
+        next = DateTime(d.year + delta, d.month, 1);
+        break;
+    }
+    ctrl.setReportAnchorDate(_toIsoDate(next));
+  }
+
+  Future<void> _pickAnchorDate() async {
+    final initial = _parseAnchorDate(ctrl.reportAnchorDate);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      ctrl.setReportAnchorDate(_toIsoDate(picked));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final width = MediaQuery.sizeOf(context).width;
     final anchor = ctrl.reportAnchorDate;
     final gran = ctrl.reportGranularity;
 
-    // Filter orders & cash transactions by Day / Week / Month / Year
-    final filteredOrders = ctrl.orders.where((o) {
-      if (gran == 'DAY') return o.dateStr.startsWith(anchor);
-      if (gran == 'MONTH') return o.dateStr.startsWith(anchor.substring(0, 7));
-      if (gran == 'YEAR') return o.dateStr.startsWith(anchor.substring(0, 4));
-      return true;
-    }).toList();
+    // Lọc đơn BÁN HÀNG & giao dịch dòng tiền theo Ngày / Tuần / Tháng / Năm
+    final filteredSaleOrders = ctrl.orders
+        .where((o) => o.orderType == 'SALE' && _matchesPeriod(o.dateStr, anchor, gran))
+        .toList();
 
-    final filteredCash = ctrl.cashTransactions.where((c) {
-      if (gran == 'DAY') return c.dateStr.startsWith(anchor);
-      if (gran == 'MONTH') return c.dateStr.startsWith(anchor.substring(0, 7));
-      if (gran == 'YEAR') return c.dateStr.startsWith(anchor.substring(0, 4));
-      return true;
-    }).toList();
+    final filteredCash = ctrl.cashTransactions
+        .where((c) => _matchesPeriod(c.dateStr, anchor, gran))
+        .toList();
 
-    final totalRev = filteredOrders.fold<int>(0, (s, o) => s + o.totalAmount);
-    final totalCogs = filteredOrders.fold<int>(0, (s, o) => s + o.cogs);
+    final totalRev = filteredSaleOrders.fold<int>(0, (s, o) => s + o.totalAmount);
+    final totalCogs = filteredSaleOrders.fold<int>(0, (s, o) => s + o.cogs);
     final grossProfit = totalRev - totalCogs;
+    final operatingExpense = filteredCash
+        .where((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE')
+        .fold<int>(0, (s, c) => s + c.amount);
+    final netProfit = grossProfit - operatingExpense;
+
     final cashIn = filteredCash.where((c) => c.flow == 'IN').fold<int>(0, (s, c) => s + c.amount);
     final cashOut = filteredCash.where((c) => c.flow == 'OUT').fold<int>(0, (s, c) => s + c.amount);
     final netCash = cashIn - cashOut;
 
     final roots = ctrl.categories.where((c) => c.parentId == null).toList();
+    final rootIds = roots.map((r) => r.id).toSet();
+    final otherCatRev = filteredSaleOrders
+        .where((o) => !rootIds.contains(o.categoryRootId))
+        .fold<int>(0, (s, o) => s + o.totalAmount);
 
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        // Granularity Filter Bar
+        // Granularity & Period Navigation Bar
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Column(
               children: [
-                SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(value: 'DAY', label: Text('Ngày')),
-                    ButtonSegment(value: 'WEEK', label: Text('Tuần')),
-                    ButtonSegment(value: 'MONTH', label: Text('Tháng')),
-                    ButtonSegment(value: 'YEAR', label: Text('Năm')),
-                  ],
-                  selected: {ctrl.reportGranularity},
-                  onSelectionChanged: (v) => setState(() => ctrl.reportGranularity = v.first),
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                      onPressed: () => showManualCashModal(context, ctrl, 'IN'),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Phiếu Thu'),
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: 'DAY', label: Text('Ngày')),
+                        ButtonSegment(value: 'WEEK', label: Text('Tuần')),
+                        ButtonSegment(value: 'MONTH', label: Text('Tháng')),
+                        ButtonSegment(value: 'YEAR', label: Text('Năm')),
+                      ],
+                      selected: {ctrl.reportGranularity},
+                      onSelectionChanged: (v) => ctrl.setReportGranularity(v.first),
                     ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                      onPressed: () => showManualCashModal(context, ctrl, 'OUT'),
-                      icon: const Icon(Icons.remove, size: 16),
-                      label: const Text('Phiếu Chi'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          onPressed: () => showManualCashModal(context, ctrl, 'IN'),
+                          icon: const Icon(Icons.add, size: 16),
+                          label: const Text('Phiếu Thu'),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          onPressed: () => showManualCashModal(context, ctrl, 'OUT'),
+                          icon: const Icon(Icons.remove, size: 16),
+                          label: const Text('Phiếu Chi'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const Divider(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      tooltip: 'Kỳ trước',
+                      icon: const Icon(Icons.chevron_left),
+                      onPressed: () => _shiftPeriod(-1),
+                    ),
+                    InkWell(
+                      onTap: _pickAnchorDate,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.calendar_today, size: 15),
+                            const SizedBox(width: 6),
+                            Text(
+                              _formatPeriodLabel(anchor, gran),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (anchor != AppFormatters.todayIsoDate())
+                          TextButton(
+                            onPressed: () => ctrl.setReportAnchorDate(AppFormatters.todayIsoDate()),
+                            child: const Text('Hôm nay', style: TextStyle(fontSize: 12)),
+                          ),
+                        IconButton(
+                          tooltip: 'Kỳ sau',
+                          icon: const Icon(Icons.chevron_right),
+                          onPressed: () => _shiftPeriod(1),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -98,70 +223,86 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 4 KPI Cards
+        // 6 KPI Cards (Responsive 2 cols mobile / 3 cols wide)
         GridView.count(
-          crossAxisCount: 2,
+          crossAxisCount: width >= 840 ? 3 : 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisSpacing: 8,
           mainAxisSpacing: 8,
-          childAspectRatio: 1.6,
+          childAspectRatio: width >= 840 ? 2.1 : 1.55,
           children: [
-            _buildKpiBox(context, '1. Tổng Doanh Thu', AppFormatters.formatVnd(totalRev), isDark ? Colors.teal.shade300 : Colors.teal.shade900),
-            _buildKpiBox(context, '2. Lợi Nhuận Gộp', AppFormatters.formatVnd(grossProfit), isDark ? Colors.green.shade300 : Colors.green.shade700),
-            _buildKpiBox(context, '3. Dòng Tiền VÀO', AppFormatters.formatVnd(cashIn), isDark ? Colors.blue.shade300 : Colors.blue.shade700),
-            _buildKpiBox(context, '4. Dòng Tiền RA', '${AppFormatters.formatVnd(cashOut)}\n(Thuần: ${AppFormatters.formatVnd(netCash)})', isDark ? Colors.red.shade300 : Colors.red.shade700),
+            _buildKpiBox(
+              context,
+              '1. Doanh Thu Bán Hàng',
+              '${AppFormatters.formatVnd(totalRev)}\n(${filteredSaleOrders.length} đơn)',
+              isDark ? Colors.teal.shade300 : Colors.teal.shade900,
+            ),
+            _buildKpiBox(
+              context,
+              '2. Lãi Gộp (DT - Giá vốn)',
+              '${AppFormatters.formatVnd(grossProfit)}\n(Vốn: ${AppFormatters.formatVnd(totalCogs)})',
+              isDark ? Colors.green.shade300 : Colors.green.shade700,
+            ),
+            _buildKpiBox(
+              context,
+              '3. Lãi Ròng Ước Tính',
+              '${AppFormatters.formatVnd(netProfit)}\n(Chi phí: ${AppFormatters.formatVnd(operatingExpense)})',
+              netProfit >= 0
+                  ? (isDark ? Colors.lightGreenAccent : Colors.green.shade800)
+                  : (isDark ? Colors.redAccent : Colors.red.shade700),
+            ),
+            _buildKpiBox(
+              context,
+              '4. Dòng Tiền VÀO',
+              AppFormatters.formatVnd(cashIn),
+              isDark ? Colors.blue.shade300 : Colors.blue.shade700,
+            ),
+            _buildKpiBox(
+              context,
+              '5. Dòng Tiền RA',
+              '${AppFormatters.formatVnd(cashOut)}\n(Thuần: ${AppFormatters.formatVnd(netCash)})',
+              isDark ? Colors.red.shade300 : Colors.red.shade700,
+            ),
+            _buildKpiBox(
+              context,
+              '6. Tồn Quỹ Hiện Tại',
+              AppFormatters.formatVnd(ctrl.totalCashBalance),
+              isDark ? Colors.amberAccent : Colors.amber.shade900,
+            ),
           ],
         ),
         const SizedBox(height: 12),
 
         // Dynamic Category Revenue Breakdown
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '📊 Tỷ Trọng Doanh Thu Theo Danh Mục Bạn Tạo',
+                  '📊 Tỷ Trọng Doanh Thu Theo Danh Mục Gốc',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const Divider(),
-                if (roots.isEmpty)
+                if (roots.isEmpty && otherCatRev == 0)
                   const Text('Chưa có danh mục gốc nào.', style: TextStyle(fontSize: 12, color: Colors.grey))
-                else
+                else ...[
                   ...roots.map((r) {
-                    final catRev = filteredOrders
+                    final catRev = filteredSaleOrders
                         .where((o) => o.categoryRootId == r.id)
                         .fold<int>(0, (s, o) => s + o.totalAmount);
                     final pct = totalRev > 0 ? (catRev / totalRev) : 0.0;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('${r.icon} ${r.name}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                              Text('${AppFormatters.formatVnd(catRev)} (${(pct * 100).round()}%)', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          LinearProgressIndicator(
-                            value: pct,
-                            minHeight: 8,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ],
-                      ),
-                    );
+                    return _buildCategoryProgressRow('${r.icon} ${r.name}', catRev, pct);
                   }),
+                  if (otherCatRev > 0)
+                    _buildCategoryProgressRow(
+                      '📦 Khác / Chưa phân loại',
+                      otherCatRev,
+                      totalRev > 0 ? (otherCatRev / totalRev) : 0.0,
+                    ),
+                ],
               ],
             ),
           ),
@@ -170,25 +311,20 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
 
         // Cashflow Ledger
         Card(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-          ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '📒 Sổ Quỹ Dòng Tiền Ra / Vào Chi Tiết',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                Text(
+                  '📒 Sổ Quỹ Dòng Tiền Ra / Vào Chi Tiết (${filteredCash.length} phiếu)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const Divider(),
                 if (filteredCash.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(20),
-                    child: Center(child: Text('Chưa có giao dịch dòng tiền nào trong kỳ.')),
+                    child: Center(child: Text('Chưa có giao dịch dòng tiền nào trong kỳ này.')),
                   )
                 else
                   ...filteredCash.map((tx) {
@@ -231,6 +367,39 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
     );
   }
 
+  Widget _buildCategoryProgressRow(String label, int rev, double pct) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Text(
+                '${AppFormatters.formatVnd(rev)} (${(pct * 100).round()}%)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: pct.clamp(0.0, 1.0),
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiBox(BuildContext context, String title, String value, Color color) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -244,9 +413,19 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(title, style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54)),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54),
+          ),
           const SizedBox(height: 4),
-          Text(value, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color)),
+          Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
+          ),
         ],
       ),
     );

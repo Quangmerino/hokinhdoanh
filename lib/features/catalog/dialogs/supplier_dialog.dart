@@ -4,47 +4,129 @@ import '../../../core/controllers/business_controller.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/quick_amount_chips.dart';
 
 void showSupplierDialog(
   BuildContext context,
   BusinessController ctrl, {
   SupplierModel? editSupplier,
 }) {
-  final formKey = GlobalKey<FormState>();
-  final nameCtrl = TextEditingController(text: editSupplier?.name ?? '');
-  final phoneCtrl = TextEditingController(text: editSupplier?.phone ?? '');
-  final addrCtrl = TextEditingController(text: editSupplier?.address ?? '');
-  final debtCtrl = TextEditingController(
-    text: editSupplier != null && editSupplier.payableDebt > 0
-        ? CurrencyInputFormatter.format(editSupplier.payableDebt)
-        : '0',
-  );
-  final selectedCats = <int>{
-    ...(editSupplier?.categoryIds ?? (ctrl.selectedCategoryId != null ? [ctrl.selectedCategoryId!] : <int>[])),
-  };
-
   showDialog(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: Colors.indigo.shade100,
-              child: const Icon(Icons.local_shipping, color: Colors.indigo),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                editSupplier != null ? 'Sửa Nhà Cung Cấp' : 'Thêm Nhà Cung Cấp',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
+    builder: (_) => _SupplierDialog(ctrl: ctrl, editSupplier: editSupplier),
+  );
+}
+
+class _SupplierDialog extends StatefulWidget {
+  final BusinessController ctrl;
+  final SupplierModel? editSupplier;
+
+  const _SupplierDialog({required this.ctrl, this.editSupplier});
+
+  @override
+  State<_SupplierDialog> createState() => _SupplierDialogState();
+}
+
+class _SupplierDialogState extends State<_SupplierDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _addrCtrl;
+  late final TextEditingController _debtCtrl;
+  late final Set<int> _selectedCats;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final edit = widget.editSupplier;
+    _nameCtrl = TextEditingController(text: edit?.name ?? '');
+    _phoneCtrl = TextEditingController(text: edit?.phone ?? '');
+    _addrCtrl = TextEditingController(text: edit?.address ?? '');
+    _debtCtrl = TextEditingController(
+      text: edit != null && edit.payableDebt > 0
+          ? CurrencyInputFormatter.format(edit.payableDebt)
+          : '0',
+    );
+    _selectedCats = <int>{
+      ...(edit?.categoryIds ??
+          (widget.ctrl.selectedCategoryId != null ? [widget.ctrl.selectedCategoryId!] : <int>[])),
+    };
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _addrCtrl.dispose();
+    _debtCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSave() async {
+    if (_isSaving || !_formKey.currentState!.validate()) return;
+    setState(() => _isSaving = true);
+
+    final name = _nameCtrl.text.trim();
+    final err = await widget.ctrl.saveSupplier(
+      editId: widget.editSupplier?.id,
+      name: name,
+      phone: _phoneCtrl.text.trim(),
+      address: _addrCtrl.text.trim(),
+      payableDebt: AppFormatters.parseVnd(_debtCtrl.text),
+      categoryIds: _selectedCats.toList(),
+    );
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
         ),
-        content: Form(
-          key: formKey,
+      );
+      return;
+    }
+
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Đã lưu Nhà cung cấp: $name'),
+        backgroundColor: Colors.indigo.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final ctrl = widget.ctrl;
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          CircleAvatar(
+            backgroundColor: isDark ? Colors.indigo.shade900 : Colors.indigo.shade100,
+            child: Icon(Icons.local_shipping, color: isDark ? Colors.indigoAccent : Colors.indigo),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              widget.editSupplier != null ? 'Sửa Nhà Cung Cấp' : 'Thêm Nhà Cung Cấp',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Form(
+          key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             child: Column(
@@ -52,7 +134,7 @@ void showSupplierDialog(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextFormField(
-                  controller: nameCtrl,
+                  controller: _nameCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Tên Nhà cung cấp *',
                     hintText: 'VD: Đại lý bia Hà Nội, Cty Tân Hiệp Phát...',
@@ -63,7 +145,7 @@ void showSupplierDialog(
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: phoneCtrl,
+                  controller: _phoneCtrl,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Số điện thoại',
@@ -75,7 +157,7 @@ void showSupplierDialog(
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: addrCtrl,
+                  controller: _addrCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Địa chỉ / Ghi chú giao hàng',
                     prefixIcon: Icon(Icons.location_on_outlined),
@@ -84,7 +166,7 @@ void showSupplierDialog(
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
-                  controller: debtCtrl,
+                  controller: _debtCtrl,
                   keyboardType: TextInputType.number,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
@@ -94,21 +176,19 @@ void showSupplierDialog(
                     labelText: 'Nợ phải trả NCC ban đầu',
                     prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                     suffixText: 'VNĐ',
-                    suffixStyle: TextStyle(fontWeight: FontWeight.bold, color: Colors.indigo.shade700),
+                    suffixStyle: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.indigoAccent : Colors.indigo.shade700,
+                    ),
                     border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                     helperText: 'Định dạng tự động (VD: 5.000.000 VNĐ)',
                   ),
                   validator: (v) => Validators.nonNegativeCurrency(v, 'Số nợ không hợp lệ'),
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children: [0, 1000000, 5000000, 10000000].map((amt) {
-                    return ActionChip(
-                      label: Text(amt == 0 ? '0đ' : AppFormatters.formatVnd(amt), style: const TextStyle(fontSize: 11)),
-                      onPressed: () => setDialogState(() => debtCtrl.text = CurrencyInputFormatter.format(amt)),
-                    );
-                  }).toList(),
+                QuickAmountChips(
+                  amounts: const [0, 1000000, 5000000, 10000000],
+                  onSelectAmount: (amt) => setState(() => _debtCtrl.text = CurrencyInputFormatter.format(amt)),
                 ),
                 const SizedBox(height: 14),
                 const Text(
@@ -117,12 +197,15 @@ void showSupplierDialog(
                 ),
                 const SizedBox(height: 4),
                 if (ctrl.categories.isEmpty)
-                  const Text('Chưa có danh mục nào. Bạn có thể tạo danh mục sau.', style: TextStyle(fontSize: 12, color: Colors.grey))
+                  const Text(
+                    'Chưa có danh mục nào. Bạn có thể tạo danh mục sau.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  )
                 else
                   Container(
                     constraints: const BoxConstraints(maxHeight: 180),
                     decoration: BoxDecoration(
-                      border: Border.all(color: Colors.grey.shade300),
+                      border: Border.all(color: isDark ? const Color(0xFF334155) : Colors.grey.shade300),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: ListView(
@@ -131,14 +214,14 @@ void showSupplierDialog(
                         return CheckboxListTile(
                           dense: true,
                           visualDensity: VisualDensity.compact,
-                          value: selectedCats.contains(c.id),
+                          value: _selectedCats.contains(c.id),
                           title: Text(ctrl.getCategoryDepthLabel(c), style: const TextStyle(fontSize: 12)),
                           onChanged: (val) {
-                            setDialogState(() {
+                            setState(() {
                               if (val == true) {
-                                selectedCats.add(c.id);
+                                _selectedCats.add(c.id);
                               } else {
-                                selectedCats.remove(c.id);
+                                _selectedCats.remove(c.id);
                               }
                             });
                           },
@@ -150,33 +233,20 @@ void showSupplierDialog(
             ),
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
-          FilledButton.icon(
-            icon: const Icon(Icons.check, size: 18),
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              ctrl.saveSupplier(
-                editId: editSupplier?.id,
-                name: nameCtrl.text.trim(),
-                phone: phoneCtrl.text.trim(),
-                address: addrCtrl.text.trim(),
-                payableDebt: AppFormatters.parseVnd(debtCtrl.text),
-                categoryIds: selectedCats.toList(),
-              );
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Đã lưu Nhà cung cấp: ${nameCtrl.text.trim()}'),
-                  backgroundColor: Colors.indigo.shade700,
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            label: const Text('Lưu NCC'),
-          ),
-        ],
       ),
-    ),
-  );
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton.icon(
+          icon: _isSaving
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Icon(Icons.check, size: 18),
+          onPressed: _isSaving ? null : _handleSave,
+          label: Text(_isSaving ? 'Đang lưu...' : 'Lưu NCC'),
+        ),
+      ],
+    );
+  }
 }

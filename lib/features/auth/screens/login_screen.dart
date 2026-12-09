@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/utils/validators.dart';
-import '../../navigation/main_navigation_shell.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
@@ -37,12 +36,13 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = await widget.controller.loginUser(
       identifier: _identifierCtrl.text.trim(),
       password: _passwordCtrl.text,
+      rememberMe: _rememberMe,
     );
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (error == null) {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('👋 Xin chào ${widget.controller.currentUser?.fullName ?? "bạn"}! Đăng nhập thành công.'),
@@ -50,14 +50,9 @@ class _LoginScreenState extends State<LoginScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (_) => MainNavigationShell(controller: widget.controller),
-        ),
-        (route) => false,
-      );
+      // Điều hướng tự động nhờ MaterialApp.home (declarative theo isAuthenticated)
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(error),
@@ -97,7 +92,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Form(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Form(
               key: _formKey,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               child: Column(
@@ -182,12 +179,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 8),
 
                   // Ghi nhớ & Quên mật khẩu
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Checkbox(
+                            visualDensity: VisualDensity.compact,
                             value: _rememberMe,
                             onChanged: (v) => setState(() => _rememberMe = v ?? true),
                           ),
@@ -266,6 +266,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),

@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 class CurrencyInputFormatter extends TextInputFormatter {
   static final NumberFormat _formatter = NumberFormat.decimalPattern('vi_VN');
+  static final RegExp _digitRegex = RegExp(r'[0-9]');
+  static final RegExp _nonDigitRegex = RegExp(r'[^0-9]');
   final int maxDigits;
 
   CurrencyInputFormatter({this.maxDigits = 14});
@@ -16,7 +18,7 @@ class CurrencyInputFormatter extends TextInputFormatter {
       return newValue.copyWith(text: '');
     }
 
-    String digitsOnly = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    String digitsOnly = newValue.text.replaceAll(_nonDigitRegex, '');
     if (digitsOnly.isEmpty) {
       return const TextEditingValue(
         text: '',
@@ -37,7 +39,7 @@ class CurrencyInputFormatter extends TextInputFormatter {
     int digitsBeforeCursor = 0;
     final cursorOffset = newValue.selection.baseOffset.clamp(0, newValue.text.length);
     for (int i = 0; i < cursorOffset; i++) {
-      if (RegExp(r'[0-9]').hasMatch(newValue.text[i])) {
+      if (_digitRegex.hasMatch(newValue.text[i])) {
         digitsBeforeCursor++;
       }
     }
@@ -45,7 +47,7 @@ class CurrencyInputFormatter extends TextInputFormatter {
     int newCursorPos = formatted.length;
     int digitCount = 0;
     for (int i = 0; i < formatted.length; i++) {
-      if (RegExp(r'[0-9]').hasMatch(formatted[i])) {
+      if (_digitRegex.hasMatch(formatted[i])) {
         digitCount++;
       }
       if (digitCount == digitsBeforeCursor) {
@@ -67,8 +69,11 @@ class CurrencyInputFormatter extends TextInputFormatter {
 
   static int parse(String? text) {
     if (text == null || text.trim().isEmpty) return 0;
-    final clean = text.replaceAll(RegExp(r'[^0-9]'), '');
-    return int.tryParse(clean) ?? 0;
+    final trimmed = text.trim();
+    final isNegative = trimmed.startsWith('-');
+    final clean = trimmed.replaceAll(_nonDigitRegex, '');
+    final parsed = int.tryParse(clean) ?? 0;
+    return isNegative ? -parsed : parsed;
   }
 }
 
