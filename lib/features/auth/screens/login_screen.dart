@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/utils/validators.dart';
+import '../../support/support_and_guide_sheet.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
@@ -72,6 +73,11 @@ class _LoginScreenState extends State<LoginScreen> {
       appBar: AppBar(
         title: const Text('Đăng Nhập Tài Khoản'),
         actions: [
+          IconButton(
+            tooltip: 'Cài App ra màn hình chính & Hướng dẫn',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => showSupportAndGuideSheet(context, ctrl, initialTab: 2),
+          ),
           PopupMenuButton<ThemeMode>(
             tooltip: 'Giao diện Sáng / Tối',
             icon: Icon(

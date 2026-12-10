@@ -7,6 +7,7 @@ import '../inventory_market/inventory_market_screen.dart';
 import '../inventory_market/widgets/notifications_sheet.dart';
 import '../pos_order/pos_screen.dart';
 import '../reports_cashflow/reports_screen.dart';
+import '../support/support_and_guide_sheet.dart';
 import '../auth/widgets/user_profile_dialog.dart';
 import 'dialogs/store_settings_dialog.dart';
 
@@ -175,6 +176,17 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       )
                     : const Icon(Icons.notifications_none),
               ),
+              // Nút Hướng dẫn & Hỗ trợ người dùng
+              IconButton(
+                tooltip: 'Hướng dẫn sử dụng & Gửi yêu cầu hỗ trợ',
+                onPressed: () => showSupportAndGuideSheet(
+                  context,
+                  ctrl,
+                  initialTab: 0,
+                  onNavigateTab: (idx) => setState(() => _selectedIndex = idx),
+                ),
+                icon: const Icon(Icons.help_outline),
+              ),
               IconButton(
                 tooltip: 'Đồng bộ lại dữ liệu từ máy chủ',
                 onPressed: ctrl.isRefreshing ? null : _handleRefresh,
@@ -186,70 +198,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       )
                     : const Icon(Icons.sync),
               ),
-              PopupMenuButton<ThemeMode>(
-                tooltip: 'Chế độ giao diện (Sáng / Tối / Hệ thống)',
-                icon: Icon(
-                  ctrl.themeMode == ThemeMode.dark
-                      ? Icons.dark_mode
-                      : (ctrl.themeMode == ThemeMode.light ? Icons.light_mode : Icons.brightness_auto),
-                ),
-                onSelected: (mode) {
-                  ctrl.setThemeMode(mode);
-                  final modeName = mode == ThemeMode.system
-                      ? 'Theo hệ thống'
-                      : (mode == ThemeMode.dark ? 'Chế độ tối' : 'Chế độ sáng');
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Đã chuyển giao diện: $modeName'),
-                      duration: const Duration(seconds: 2),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: ThemeMode.system,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.brightness_auto, size: 20),
-                        const SizedBox(width: 10),
-                        const Text('Theo hệ thống'),
-                        const Spacer(),
-                        if (ctrl.themeMode == ThemeMode.system)
-                          const Icon(Icons.check, size: 18, color: Colors.teal),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: ThemeMode.light,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.light_mode, size: 20, color: Colors.orange),
-                        const SizedBox(width: 10),
-                        const Text('Chế độ sáng'),
-                        const Spacer(),
-                        if (ctrl.themeMode == ThemeMode.light)
-                          const Icon(Icons.check, size: 18, color: Colors.teal),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: ThemeMode.dark,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.dark_mode, size: 20, color: Colors.indigoAccent),
-                        const SizedBox(width: 10),
-                        const Text('Chế độ tối'),
-                        const Spacer(),
-                        if (ctrl.themeMode == ThemeMode.dark)
-                          const Icon(Icons.check, size: 18, color: Colors.teal),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              IconButton(
-                tooltip: 'Tài khoản & Đăng xuất',
+              // Menu gọn gàng có nhãn tiếng Việt rõ ràng (tránh chật chội trên điện thoại nhỏ)
+              PopupMenuButton<String>(
+                tooltip: 'Tài khoản, Cài đặt & Tiện ích',
                 icon: CircleAvatar(
                   radius: 14,
                   backgroundColor: Colors.teal.shade200,
@@ -260,12 +211,103 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F766E)),
                   ),
                 ),
-                onPressed: () => showUserProfileDialog(context, ctrl),
-              ),
-              IconButton(
-                tooltip: 'Cài đặt cửa hàng & VietQR',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => showStoreSettingsDialog(context, ctrl),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'profile':
+                      showUserProfileDialog(context, ctrl);
+                      break;
+                    case 'settings':
+                      showStoreSettingsDialog(context, ctrl);
+                      break;
+                    case 'theme':
+                      ctrl.toggleThemeMode();
+                      break;
+                    case 'guide':
+                      showSupportAndGuideSheet(
+                        context,
+                        ctrl,
+                        initialTab: 0,
+                        onNavigateTab: (idx) => setState(() => _selectedIndex = idx),
+                      );
+                      break;
+                    case 'support':
+                      showSupportAndGuideSheet(context, ctrl, initialTab: 1);
+                      break;
+                    case 'pwa':
+                      showSupportAndGuideSheet(context, ctrl, initialTab: 2);
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  const PopupMenuItem(
+                    value: 'profile',
+                    child: Row(
+                      children: [
+                        Icon(Icons.person_outline, size: 20, color: Color(0xFF0F766E)),
+                        SizedBox(width: 10),
+                        Text('Tài khoản & Đăng xuất'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Row(
+                      children: [
+                        Icon(Icons.settings_outlined, size: 20),
+                        SizedBox(width: 10),
+                        Text('Cài đặt cửa hàng & VietQR'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'theme',
+                    child: Row(
+                      children: [
+                        Icon(
+                          ctrl.themeMode == ThemeMode.dark
+                              ? Icons.dark_mode
+                              : (ctrl.themeMode == ThemeMode.light ? Icons.light_mode : Icons.brightness_auto),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Đổi giao diện (${ctrl.themeMode == ThemeMode.dark ? "Tối" : (ctrl.themeMode == ThemeMode.light ? "Sáng" : "Hệ thống")})',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'pwa',
+                    child: Row(
+                      children: [
+                        Icon(Icons.install_mobile, size: 20, color: Colors.teal),
+                        SizedBox(width: 10),
+                        Text('Cài App ra màn hình chính'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'guide',
+                    child: Row(
+                      children: [
+                        Icon(Icons.menu_book_outlined, size: 20, color: Colors.indigo),
+                        SizedBox(width: 10),
+                        Text('Hướng dẫn sử dụng'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'support',
+                    child: Row(
+                      children: [
+                        Icon(Icons.support_agent, size: 20, color: Colors.deepOrange),
+                        SizedBox(width: 10),
+                        Text('Báo lỗi / Yêu cầu tính năng'),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
