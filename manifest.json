@@ -1,11 +1,12 @@
 {
-    "name": "ho_kinh_doanh",
-    "short_name": "ho_kinh_doanh",
+    "name": "Sổ Tay Hộ Kinh Doanh",
+    "short_name": "Sổ Tay HKD",
     "start_url": ".",
+    "scope": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0F766E",
+    "theme_color": "#0F766E",
+    "description": "Ứng dụng quản lý bán hàng, tồn kho, công nợ hộ gia đình, VietQR và giá thị trường hàng ngày cho hộ kinh doanh.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
