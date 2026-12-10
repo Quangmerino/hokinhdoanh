@@ -6,6 +6,7 @@ import '../../core/models/models.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/barcode_scanner_dialog.dart';
 import '../../core/widgets/quick_amount_chips.dart';
+import 'dialogs/quick_debt_customer_dialog.dart';
 
 class PosOrderScreen extends StatefulWidget {
   final BusinessController controller;
@@ -143,15 +144,26 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
     if (_isSubmitting || ctrl.posCart.isEmpty) return;
     final isSale = ctrl.posOrderType == 'SALE';
 
-    if (isSale && _selectedHouseholdId == 0 && _debtAmount > 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Khách lẻ không có sổ nợ! Vui lòng thu đủ 100% hoặc chọn Hộ Gia Đình để ghi nợ.'),
-          backgroundColor: Colors.red,
-          behavior: SnackBarBehavior.floating,
-        ),
+    int resolvedHouseholdId = _selectedHouseholdId;
+    String? resolvedBuyerMember = _selectedBuyerMember;
+
+    // Nếu chọn Khách lẻ nhưng khách trả thiếu (có ghi nợ) -> bật hộp thoại nhập tên tạo nhanh phiếu nợ ngay tại POS!
+    if (isSale && resolvedHouseholdId == 0 && _debtAmount > 0) {
+      final hh = await showQuickDebtCustomerDialog(
+        context,
+        ctrl,
+        totalAmount: _finalTotal,
+        paidAmount: min(_paidAmount, _finalTotal),
+        debtAmount: _debtAmount,
+        containerOwedDelta: _containerOwedDelta,
       );
-      return;
+      if (hh == null || !mounted) return;
+      resolvedHouseholdId = hh.id;
+      resolvedBuyerMember = hh.headName;
+      setState(() {
+        _selectedHouseholdId = hh.id;
+        _selectedBuyerMember = hh.members.firstOrNull ?? hh.headName;
+      });
     }
 
     if (!isSale && _debtAmount > 0 && ctrl.suppliers.isEmpty) {
@@ -203,8 +215,8 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
       paidAmount: min(_paidAmount, _finalTotal),
       paymentMethod: _paymentMethod,
       dateStr: AppFormatters.todayIsoDate(),
-      householdId: isSale && _selectedHouseholdId > 0 ? _selectedHouseholdId : null,
-      buyerMemberName: _selectedBuyerMember,
+      householdId: isSale && resolvedHouseholdId > 0 ? resolvedHouseholdId : null,
+      buyerMemberName: resolvedBuyerMember,
       supplierId: validSupId,
       containerOwedDelta: isSale ? _containerOwedDelta : 0,
       note: _noteCtrl.text.trim(),
@@ -657,7 +669,7 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                       isDense: true,
                     ),
                     items: [
-                      const DropdownMenuItem(value: 0, child: Text('Khách lẻ (Thanh toán ngay 100%)')),
+                      const DropdownMenuItem(value: 0, child: Text('Khách lẻ (Nợ sẽ tự hỏi tên lập phiếu)')),
                       ...ctrl.households.map((h) => DropdownMenuItem(
                             value: h.id,
                             child: Text(
@@ -852,12 +864,11 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                       backgroundColor: isDark ? Colors.teal.shade800 : Colors.teal.shade100,
                       onPressed: () => setState(() => _syncPaidAmountToTotal()),
                     ),
-                    if (!isSale || _selectedHouseholdId > 0)
-                      ActionChip(
-                        label: const Text('Ghi nợ 100% (0đ)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                        backgroundColor: isDark ? Colors.red.shade900 : Colors.red.shade50,
-                        onPressed: () => setState(() => _paidCtrl.text = '0'),
-                      ),
+                    ActionChip(
+                      label: const Text('Ghi nợ 100% (0đ)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      backgroundColor: isDark ? Colors.red.shade900 : Colors.red.shade50,
+                      onPressed: () => setState(() => _paidCtrl.text = '0'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -909,25 +920,41 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: Colors.red.shade300),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          isSale ? '📝 Số tiền ghi vào Sổ Nợ:' : '📝 Số tiền ghi Nợ Phải Trả NCC:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.redAccent : Colors.red.shade800,
-                          ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              isSale ? '📝 Số tiền ghi vào Sổ Nợ:' : '📝 Số tiền ghi Nợ Phải Trả NCC:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.redAccent : Colors.red.shade800,
+                              ),
+                            ),
+                            Text(
+                              AppFormatters.formatVnd(_debtAmount),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: isDark ? Colors.redAccent : Colors.red.shade700,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          AppFormatters.formatVnd(_debtAmount),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: isDark ? Colors.redAccent : Colors.red.shade700,
+                        if (isSale && _selectedHouseholdId == 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              '💡 Bấm "HOÀN TẤT" sẽ mở nhanh ô nhập tên khách để tự tạo phiếu nợ ngay.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? Colors.orangeAccent : Colors.deepOrange.shade800,
+                              ),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
