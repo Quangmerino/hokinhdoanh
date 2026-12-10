@@ -74,6 +74,9 @@ class ProductApiService {
         'trackShell': product.trackReturnableShell,
         'specNote': product.specNote.trim().isEmpty ? null : product.specNote.trim(),
         'imagePath': product.imagePath,
+        'expiryDate': (product.expiryDate == null || product.expiryDate!.trim().isEmpty)
+            ? null
+            : product.expiryDate!.trim(),
       },
     );
 
@@ -103,6 +106,9 @@ class ProductApiService {
         'trackShell': product.trackReturnableShell,
         'specNote': product.specNote.trim().isEmpty ? null : product.specNote.trim(),
         'imagePath': product.imagePath,
+        'expiryDate': (product.expiryDate == null || product.expiryDate!.trim().isEmpty)
+            ? null
+            : product.expiryDate!.trim(),
       },
     );
 
@@ -156,6 +162,7 @@ class ProductApiService {
       trackReturnableShell: map['trackShell'] as bool? ?? false,
       specNote: map['specNote'] as String? ?? '',
       imagePath: map['imagePath'] as String?,
+      expiryDate: map['expiryDate'] as String?,
     );
   }
 }

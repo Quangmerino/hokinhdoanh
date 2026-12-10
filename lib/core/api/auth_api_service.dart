@@ -44,6 +44,8 @@ class AuthApiService {
       passwordHash: '', // Backend không trả passwordHash vì bảo mật
       storeName: userMap['storeName'] as String? ?? storeName,
       recoveryChannel: userMap['recoveryChannel'] as String? ?? recoveryChannel,
+      role: userMap['role'] as String? ?? 'OWNER',
+      ownerId: (userMap['ownerId'] as num?)?.toInt(),
       createdAt: userMap['createdAt'] as String? ?? DateTime.now().toIso8601String(),
     );
 
@@ -83,6 +85,8 @@ class AuthApiService {
       passwordHash: '',
       storeName: userMap['storeName'] as String? ?? '',
       recoveryChannel: userMap['recoveryChannel'] as String? ?? 'sms',
+      role: userMap['role'] as String? ?? 'OWNER',
+      ownerId: (userMap['ownerId'] as num?)?.toInt(),
       createdAt: userMap['createdAt'] as String? ?? '',
     );
 
@@ -106,8 +110,66 @@ class AuthApiService {
       passwordHash: '',
       storeName: map['storeName'] as String? ?? '',
       recoveryChannel: map['recoveryChannel'] as String? ?? 'sms',
+      role: map['role'] as String? ?? 'OWNER',
+      ownerId: (map['ownerId'] as num?)?.toInt(),
       createdAt: map['createdAt'] as String? ?? '',
     );
+  }
+
+  /// Danh sách tài khoản Người bán / Nhân viên dùng chung cửa hàng (Chủ hộ)
+  Future<List<UserModel>> getStaffList() async {
+    final response = await apiClient.get('/auth/staff');
+    if (response is Map<String, dynamic> && response['staff'] is List) {
+      final list = response['staff'] as List;
+      return list.map((item) {
+        final m = item as Map<String, dynamic>;
+        return UserModel(
+          id: (m['id'] as num?)?.toInt() ?? 0,
+          fullName: m['fullName'] as String? ?? '',
+          phone: m['phone'] as String? ?? '',
+          email: m['email'] as String? ?? '',
+          passwordHash: '',
+          storeName: '',
+          role: m['role'] as String? ?? 'STAFF',
+          createdAt: m['createdAt'] as String? ?? '',
+        );
+      }).toList();
+    }
+    return [];
+  }
+
+  /// Chủ hộ tạo tài khoản Người bán (STAFF) dùng chung kho & sổ nợ
+  Future<UserModel> createStaff({
+    required String fullName,
+    required String phone,
+    required String password,
+  }) async {
+    final response = await apiClient.post(
+      '/auth/staff',
+      body: {
+        'fullName': fullName.trim(),
+        'phone': phone.trim(),
+        'password': password,
+      },
+    );
+    final map = response as Map<String, dynamic>;
+    final m = (map['staff'] as Map<String, dynamic>?) ?? map;
+    return UserModel(
+      id: (m['id'] as num?)?.toInt() ?? 0,
+      fullName: m['fullName'] as String? ?? fullName,
+      phone: m['phone'] as String? ?? phone,
+      email: m['email'] as String? ?? '',
+      passwordHash: '',
+      storeName: '',
+      role: m['role'] as String? ?? 'STAFF',
+      ownerId: (m['ownerId'] as num?)?.toInt(),
+      createdAt: m['createdAt'] as String? ?? '',
+    );
+  }
+
+  /// Chủ hộ thu hồi quyền truy cập của 1 tài khoản Người bán
+  Future<void> deleteStaff(int staffId) async {
+    await apiClient.delete('/auth/staff/$staffId');
   }
 
   /// Yêu cầu gửi OTP khôi phục mật khẩu (SMS / Gmail / WhatsApp / Facebook)

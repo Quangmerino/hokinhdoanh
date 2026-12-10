@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class TokenStorage {
   static const _tokenKey = 'hkd_access_token';
   static const _themeKey = 'hkd_theme_mode';
+  static const _fontScaleKey = 'hkd_font_scale';
   static const _timeout = Duration(seconds: 2);
 
   Future<SharedPreferences?> _getPrefs() async {
@@ -39,5 +40,15 @@ class TokenStorage {
   Future<String?> getThemeMode() async {
     final prefs = await _getPrefs();
     return prefs?.getString(_themeKey);
+  }
+
+  Future<void> saveFontScale(double scale) async {
+    final prefs = await _getPrefs();
+    await prefs?.setDouble(_fontScaleKey, scale);
+  }
+
+  Future<double?> getFontScale() async {
+    final prefs = await _getPrefs();
+    return prefs?.getDouble(_fontScaleKey);
   }
 }

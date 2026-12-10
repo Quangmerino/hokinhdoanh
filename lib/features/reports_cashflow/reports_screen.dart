@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../core/controllers/business_controller.dart';
+import '../../core/utils/csv_exporter.dart';
 import '../../core/utils/formatters.dart';
 import 'dialogs/manual_cash_dialog.dart';
+import 'dialogs/order_receipt_dialog.dart';
 
 class ReportsCashflowScreen extends StatefulWidget {
   final BusinessController controller;
@@ -100,9 +102,12 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
     final anchor = ctrl.reportAnchorDate;
     final gran = ctrl.reportGranularity;
 
-    // Lọc đơn BÁN HÀNG & giao dịch dòng tiền theo Ngày / Tuần / Tháng / Năm
-    final filteredSaleOrders = ctrl.orders
-        .where((o) => o.orderType == 'SALE' && _matchesPeriod(o.dateStr, anchor, gran))
+    // Lọc đơn BÁN HÀNG, toàn bộ đơn hàng trong kỳ & giao dịch dòng tiền
+    final filteredAllOrders = ctrl.orders
+        .where((o) => _matchesPeriod(o.dateStr, anchor, gran))
+        .toList();
+    final filteredSaleOrders = filteredAllOrders
+        .where((o) => o.orderType == 'SALE')
         .toList();
 
     final filteredCash = ctrl.cashTransactions
@@ -168,6 +173,39 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                           onPressed: () => showManualCashModal(context, ctrl, 'OUT'),
                           icon: const Icon(Icons.remove, size: 16),
                           label: const Text('Phiếu Chi'),
+                        ),
+                        const SizedBox(width: 6),
+                        PopupMenuButton<String>(
+                          tooltip: 'Xuất file Excel / CSV',
+                          onSelected: (type) async {
+                            final periodTag = '${gran}_$anchor';
+                            String msg;
+                            if (type == 'orders') {
+                              msg = await CsvExporter.exportOrdersCsv(filteredAllOrders, periodTag);
+                            } else if (type == 'cash') {
+                              msg = await CsvExporter.exportCashflowCsv(filteredCash, periodTag);
+                            } else {
+                              msg = await CsvExporter.exportHouseholdsDebtCsv(ctrl.households);
+                            }
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                backgroundColor: const Color(0xFF0F766E),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'orders', child: Text('📊 Xuất Sổ Đơn Hàng (CSV)')),
+                            PopupMenuItem(value: 'cash', child: Text('📒 Xuất Sổ Quỹ Thu Chi (CSV)')),
+                            PopupMenuItem(value: 'debt', child: Text('👨‍👩‍👧‍👦 Xuất Công Nợ Hộ GĐ (CSV)')),
+                          ],
+                          child: Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(Icons.download, size: 15),
+                            label: const Text('Xuất Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          ),
                         ),
                       ],
                     ),
@@ -241,13 +279,17 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
             _buildKpiBox(
               context,
               '2. Lãi Gộp (DT - Giá vốn)',
-              '${AppFormatters.formatVnd(grossProfit)}\n(Vốn: ${AppFormatters.formatVnd(totalCogs)})',
+              ctrl.isOwner
+                  ? '${AppFormatters.formatVnd(grossProfit)}\n(Vốn: ${AppFormatters.formatVnd(totalCogs)})'
+                  : 'Chỉ hiển thị với Chủ hộ',
               isDark ? Colors.green.shade300 : Colors.green.shade700,
             ),
             _buildKpiBox(
               context,
               '3. Lãi Ròng Ước Tính',
-              '${AppFormatters.formatVnd(netProfit)}\n(Chi phí: ${AppFormatters.formatVnd(operatingExpense)})',
+              ctrl.isOwner
+                  ? '${AppFormatters.formatVnd(netProfit)}\n(Chi phí: ${AppFormatters.formatVnd(operatingExpense)})'
+                  : 'Chỉ hiển thị với Chủ hộ',
               netProfit >= 0
                   ? (isDark ? Colors.lightGreenAccent : Colors.green.shade800)
                   : (isDark ? Colors.redAccent : Colors.red.shade700),
@@ -303,6 +345,75 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                       totalRev > 0 ? (otherCatRev / totalRev) : 0.0,
                     ),
                 ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Lịch Sử Hóa Đơn Bán & Nhập Hàng (Hỗ trợ gửi Zalo VietQR & Hủy/Hoàn đơn)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🧾 Lịch Sử Hóa Đơn Trong Kỳ (${filteredAllOrders.length} đơn)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const Divider(),
+                if (filteredAllOrders.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Center(child: Text('Chưa có hóa đơn bán/nhập nào trong kỳ này.')),
+                  )
+                else
+                  ...filteredAllOrders.map((o) {
+                    final isSale = o.orderType == 'SALE';
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      onTap: () => showOrderReceiptDialog(context, ctrl, o),
+                      leading: CircleAvatar(
+                        backgroundColor: isSale
+                            ? (isDark ? Colors.teal.shade900 : Colors.teal.shade100)
+                            : (isDark ? Colors.indigo.shade900 : Colors.indigo.shade100),
+                        child: Icon(
+                          isSale ? Icons.receipt_long : Icons.move_to_inbox,
+                          size: 18,
+                          color: isSale
+                              ? (isDark ? Colors.tealAccent : Colors.teal.shade800)
+                              : (isDark ? Colors.indigoAccent : Colors.indigo.shade800),
+                        ),
+                      ),
+                      title: Text(
+                        '${isSale ? "Đơn bán" : "Phiếu nhập"} #${o.id} • ${AppFormatters.formatVnd(o.totalAmount)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                      subtitle: Text(
+                        '${o.dateStr} • ${o.description}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            o.debtAmount > 0 ? 'Nợ: ${AppFormatters.formatCompact(o.debtAmount)}' : 'Đã thu đủ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: o.debtAmount > 0 ? Colors.deepOrange : Colors.green,
+                            ),
+                          ),
+                          const Text('Xem / Zalo ›', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                        ],
+                      ),
+                    );
+                  }),
               ],
             ),
           ),

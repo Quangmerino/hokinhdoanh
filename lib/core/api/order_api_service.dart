@@ -87,4 +87,9 @@ class OrderApiService {
     final response = await apiClient.get('${ApiConstants.orders}/summary');
     return response as Map<String, dynamic>;
   }
+
+  /// Hủy / Hoàn trả đơn hàng
+  Future<void> cancelOrder(int id) async {
+    await apiClient.post('${ApiConstants.orders}/$id/cancel');
+  }
 }

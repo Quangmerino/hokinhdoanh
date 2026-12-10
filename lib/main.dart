@@ -97,6 +97,15 @@ class _HoKinhDoanhAppState extends State<HoKinhDoanhApp> {
           useMaterial3: true,
         ),
         themeMode: _controller.themeMode,
+        builder: (context, child) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              textScaler: TextScaler.linear(_controller.fontScale),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
         home: _controller.isAuthenticated
             ? MainNavigationShell(controller: _controller)
             : LoginScreen(controller: _controller),

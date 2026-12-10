@@ -273,11 +273,12 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         onPressed: () => showHouseholdDialog(context, ctrl, editHh: selectedHh),
                       ),
-                      IconButton(
-                        tooltip: 'Xóa hộ gia đình',
-                        icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                        onPressed: () => _confirmDeleteHousehold(selectedHh),
-                      ),
+                      if (ctrl.isOwner)
+                        IconButton(
+                          tooltip: 'Xóa hộ gia đình',
+                          icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                          onPressed: () => _confirmDeleteHousehold(selectedHh),
+                        ),
                     ],
                   ),
                   Text('Thành viên mua hàng: ${selectedHh.members.join(", ")}', style: const TextStyle(fontSize: 12)),

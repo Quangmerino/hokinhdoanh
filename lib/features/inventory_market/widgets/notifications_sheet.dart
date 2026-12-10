@@ -10,6 +10,7 @@ void showNotificationsSheet(
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final lowItems = ctrl.criticalLowStockProducts;
+  final expiringItems = ctrl.expiringSoonProducts;
   final feed = ctrl.marketPriceFeed;
 
   showModalBottomSheet(
@@ -162,6 +163,44 @@ void showNotificationsSheet(
                   },
                 );
               }),
+
+            // 3. Cảnh báo Hạn Sử Dụng (HSD <= 30 ngày)
+            if (expiringItems.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                '⏰ Cảnh Báo Hạn Sử Dụng / Sắp Hết Date (${expiringItems.length} mặt hàng)',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(height: 6),
+              ...expiringItems.map((p) {
+                final expired = p.isExpired;
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    radius: 16,
+                    backgroundColor: expired ? Colors.red.shade100 : Colors.amber.shade100,
+                    child: Icon(
+                      Icons.event_busy,
+                      size: 18,
+                      color: expired ? Colors.red.shade700 : Colors.orange.shade800,
+                    ),
+                  ),
+                  title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: Text(
+                    expired
+                        ? 'Đã quá hạn (${p.expiryDate}) — kiểm tra loại bỏ!'
+                        : 'Còn ${p.daysUntilExpiry} ngày đến HSD (${p.expiryDate})',
+                    style: TextStyle(fontSize: 11, color: expired ? Colors.red : Colors.orange.shade800),
+                  ),
+                  trailing: const Icon(Icons.chevron_right, size: 18),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    onOpenInventoryAlerts();
+                  },
+                );
+              }),
+            ],
           ],
         ),
       ),

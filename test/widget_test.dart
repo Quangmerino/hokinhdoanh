@@ -142,4 +142,38 @@ void main() {
     expect(LocationService.mapProvinceToRegion('Đắk Lắk'), 'HIGHLANDS');
     expect(LocationService.mapProvinceToRegion('TP. Hồ Chí Minh'), 'SOUTH');
   });
+
+  test('Expiry date alerts, font scale, and owner/staff RBAC', () async {
+    final ctrl = BusinessController();
+    final yesterday = DateTime.now().subtract(const Duration(days: 1)).toIso8601String().substring(0, 10);
+    final inTenDays = DateTime.now().add(const Duration(days: 10)).toIso8601String().substring(0, 10);
+    final nextYear = DateTime.now().add(const Duration(days: 365)).toIso8601String().substring(0, 10);
+
+    ctrl.products.addAll([
+      ProductModel(id: 1, sku: 'E1', name: 'Quá hạn', categoryId: 1, baseUnit: 'Hộp', stockQty: 20, retailPrice: 10000, expiryDate: yesterday),
+      ProductModel(id: 2, sku: 'E2', name: 'Sắp hết hạn', categoryId: 1, baseUnit: 'Hộp', stockQty: 20, retailPrice: 10000, expiryDate: inTenDays),
+      ProductModel(id: 3, sku: 'E3', name: 'Còn xa', categoryId: 1, baseUnit: 'Hộp', stockQty: 20, retailPrice: 10000, expiryDate: nextYear),
+    ]);
+
+    expect(ctrl.expiringSoonProducts.length, 2);
+    expect(ctrl.products[0].isExpired, isTrue);
+    expect(ctrl.products[1].isExpiringSoon, isTrue);
+    expect(ctrl.products[2].isExpiringSoon, isFalse);
+
+    await ctrl.setFontScale(1.3);
+    expect(ctrl.fontScale, 1.3);
+
+    ctrl.currentUser = const UserModel(
+      id: 2,
+      fullName: 'Nhân viên A',
+      phone: '0911111111',
+      email: 'nv@test.com',
+      passwordHash: '',
+      storeName: 'Tiệm A',
+      role: 'STAFF',
+      ownerId: 1,
+      createdAt: '2026-12-10',
+    );
+    expect(ctrl.isOwner, isFalse);
+  });
 }

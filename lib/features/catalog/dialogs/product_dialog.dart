@@ -4,6 +4,7 @@ import '../../../core/controllers/business_controller.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/barcode_scanner_dialog.dart';
 
 void showProductDialog(
   BuildContext context,
@@ -41,6 +42,7 @@ class _ProductDialogState extends State<_ProductDialog> {
   late final TextEditingController _packRatioCtrl;
   late final TextEditingController _packPriceCtrl;
   late final TextEditingController _noteCtrl;
+  late final TextEditingController _expiryCtrl;
 
   late bool _enablePackUnit;
   late String _conversionMode;
@@ -88,6 +90,7 @@ class _ProductDialogState extends State<_ProductDialog> {
       text: (edit != null && edit.packPrice > 0) ? CurrencyInputFormatter.format(edit.packPrice) : '',
     );
     _noteCtrl = TextEditingController(text: edit?.specNote ?? '');
+    _expiryCtrl = TextEditingController(text: edit?.expiryDate ?? '');
     _trackShell = edit?.trackReturnableShell ?? false;
 
     // Chuẩn hóa ID danh mục & NCC trước khi build để state luôn khớp dropdown
@@ -123,6 +126,7 @@ class _ProductDialogState extends State<_ProductDialog> {
     _packRatioCtrl.dispose();
     _packPriceCtrl.dispose();
     _noteCtrl.dispose();
+    _expiryCtrl.dispose();
     super.dispose();
   }
 
@@ -169,6 +173,7 @@ class _ProductDialogState extends State<_ProductDialog> {
       packPrice: resolvedPackPrice,
       trackReturnableShell: _trackShell,
       specNote: _noteCtrl.text.trim(),
+      expiryDate: _expiryCtrl.text.trim().isEmpty ? null : _expiryCtrl.text.trim(),
     );
 
     if (!mounted) return;
@@ -251,24 +256,35 @@ class _ProductDialogState extends State<_ProductDialog> {
                 ),
                 const SizedBox(height: 12),
 
-                // SKU & Tự sinh mã
+                // SKU & Quét mã vạch Camera / Tự sinh mã
                 TextFormField(
                   controller: _skuCtrl,
                   decoration: InputDecoration(
-                    labelText: 'Mã SKU / Barcode',
-                    hintText: 'VD: SP-01, 893...',
+                    labelText: 'Mã SKU / Mã vạch (Barcode)',
+                    hintText: 'VD: 8934588012228 hoặc SP-01...',
                     prefixIcon: const Icon(Icons.qr_code),
-                    suffixIcon: Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                        onPressed: () {
-                          final auto = 'SP${DateTime.now().millisecondsSinceEpoch % 100000}';
-                          setState(() => _skuCtrl.text = auto);
-                        },
-                        icon: const Icon(Icons.auto_awesome, size: 16),
-                        label: const Text('Tạo mã', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                      ),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Quét mã vạch bằng Camera',
+                          icon: const Icon(Icons.qr_code_scanner, color: Color(0xFF0F766E)),
+                          onPressed: () async {
+                            final scanned = await showBarcodeScannerDialog(context);
+                            if (scanned != null && mounted) {
+                              setState(() => _skuCtrl.text = scanned);
+                            }
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Tự tạo mã ngẫu nhiên',
+                          icon: const Icon(Icons.auto_awesome, size: 18),
+                          onPressed: () {
+                            final auto = 'SP${DateTime.now().millisecondsSinceEpoch % 100000}';
+                            setState(() => _skuCtrl.text = auto);
+                          },
+                        ),
+                      ],
                     ),
                     border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
@@ -377,35 +393,40 @@ class _ProductDialogState extends State<_ProductDialog> {
                 ),
                 const SizedBox(height: 14),
 
-                // GIÁ NHẬP & GIÁ BÁN
-                const Text('💰 Giá Vốn & Giá Bán Lẻ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                // GIÁ NHẬP & GIÁ BÁN (Ẩn giá vốn với tài khoản Người bán)
+                Text(
+                  ctrl.isOwner ? '💰 Giá Vốn & Giá Bán Lẻ' : '💰 Giá Bán Lẻ',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _costCtrl,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                          CurrencyInputFormatter(),
-                        ],
-                        decoration: InputDecoration(
-                          labelText: 'Giá nhập vốn',
-                          suffixText: 'VNĐ',
-                          suffixStyle: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white70 : Colors.grey.shade700,
-                            fontSize: 12,
+                    if (ctrl.isOwner) ...[
+                      Expanded(
+                        child: TextFormField(
+                          controller: _costCtrl,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            CurrencyInputFormatter(),
+                          ],
+                          decoration: InputDecoration(
+                            labelText: 'Giá nhập vốn',
+                            suffixText: 'VNĐ',
+                            suffixStyle: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white70 : Colors.grey.shade700,
+                              fontSize: 12,
+                            ),
+                            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           ),
-                          border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+                          validator: (v) => Validators.nonNegativeCurrency(v, 'Giá không hợp lệ'),
+                          onChanged: (_) => setState(() {}),
                         ),
-                        validator: (v) => Validators.nonNegativeCurrency(v, 'Giá không hợp lệ'),
-                        onChanged: (_) => setState(() {}),
                       ),
-                    ),
-                    const SizedBox(width: 8),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: TextFormField(
                         controller: _retailCtrl,
@@ -431,7 +452,7 @@ class _ProductDialogState extends State<_ProductDialog> {
                   ],
                 ),
 
-                if (currentRetail > 0) ...[
+                if (ctrl.isOwner && currentRetail > 0) ...[
                   const SizedBox(height: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -679,6 +700,41 @@ class _ProductDialogState extends State<_ProductDialog> {
                   onChanged: (v) => setState(() => _trackShell = v),
                 ),
                 const SizedBox(height: 6),
+
+                // Hạn sử dụng (HSD - tùy chọn)
+                TextFormField(
+                  controller: _expiryCtrl,
+                  readOnly: true,
+                  decoration: InputDecoration(
+                    labelText: '📅 Hạn sử dụng / HSD (Tùy chọn)',
+                    hintText: 'Chọn ngày hết hạn để nhận cảnh báo trước 30 ngày',
+                    prefixIcon: const Icon(Icons.event_available_outlined),
+                    suffixIcon: _expiryCtrl.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Xóa ngày HSD',
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () => setState(() => _expiryCtrl.clear()),
+                          )
+                        : const Icon(Icons.calendar_month, size: 18),
+                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+                  ),
+                  onTap: () async {
+                    final initial = DateTime.tryParse(_expiryCtrl.text) ??
+                        DateTime.now().add(const Duration(days: 180));
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: initial,
+                      firstDate: DateTime(2024),
+                      lastDate: DateTime(2035),
+                    );
+                    if (picked != null && mounted) {
+                      final iso =
+                          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                      setState(() => _expiryCtrl.text = iso);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
 
                 TextFormField(
                   controller: _noteCtrl,

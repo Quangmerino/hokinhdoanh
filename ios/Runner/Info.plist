@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ứng dụng cần truy cập vị trí của bạn để tự động xác định tỉnh/thành phố và cập nhật bảng giá thị trường hàng ngày chính xác theo khu vực của bạn.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ứng dụng cần quyền Camera để quét mã vạch (Barcode/QR) sản phẩm giúp nhập kho và bán hàng nhanh hơn.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

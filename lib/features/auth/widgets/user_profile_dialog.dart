@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../screens/forgot_password_screen.dart';
+import 'staff_management_dialog.dart';
 
 void showUserProfileDialog(BuildContext context, BusinessController ctrl) {
   final user = ctrl.currentUser;
@@ -31,7 +32,7 @@ void showUserProfileDialog(BuildContext context, BusinessController ctrl) {
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  user.storeName,
+                  '${user.storeName} • ${user.isOwner ? "👑 Chủ hộ" : "🧑‍💼 Người bán"}',
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.tealAccent : const Color(0xFF0F766E),
@@ -70,7 +71,22 @@ void showUserProfileDialog(BuildContext context, BusinessController ctrl) {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            if (ctrl.isOwner) ...[
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  showStaffManagementDialog(context, ctrl);
+                },
+                icon: const Icon(Icons.groups_outlined, size: 18),
+                label: const Text('Người bán / Nhân viên dùng chung'),
+              ),
+            ],
+            const SizedBox(height: 10),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 42),

@@ -604,13 +604,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                     icon: const Icon(Icons.edit, size: 16),
                                     label: const Text('Sửa'),
                                   ),
-                                  const SizedBox(width: 4),
-                                  TextButton.icon(
-                                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                                    onPressed: () => _confirmDeleteProduct(p),
-                                    icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                                    label: const Text('Xóa', style: TextStyle(color: Colors.red)),
-                                  ),
+                                  if (ctrl.isOwner) ...[
+                                    const SizedBox(width: 4),
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                      onPressed: () => _confirmDeleteProduct(p),
+                                      icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                                      label: const Text('Xóa', style: TextStyle(color: Colors.red)),
+                                    ),
+                                  ],
                                 ],
                               ),
                               Row(
@@ -715,8 +717,8 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       _confirmDeleteCategory(cat);
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
                       value: 'add_child',
                       child: Row(
                         children: [
@@ -726,7 +728,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ],
                       ),
                     ),
-                    PopupMenuItem(
+                    const PopupMenuItem(
                       value: 'edit',
                       child: Row(
                         children: [
@@ -736,16 +738,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ],
                       ),
                     ),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                          SizedBox(width: 8),
-                          Text('Xóa danh mục', style: TextStyle(color: Colors.red)),
-                        ],
+                    if (ctrl.isOwner)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                            SizedBox(width: 8),
+                            Text('Xóa danh mục', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],
@@ -815,11 +818,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
               icon: const Icon(Icons.edit_outlined, size: 18),
               onPressed: () => showSupplierDialog(context, ctrl, editSupplier: sup),
             ),
-            IconButton(
-              tooltip: 'Xóa nhà cung cấp',
-              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-              onPressed: () => _confirmDeleteSupplier(sup),
-            ),
+            if (ctrl.isOwner)
+              IconButton(
+                tooltip: 'Xóa nhà cung cấp',
+                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                onPressed: () => _confirmDeleteSupplier(sup),
+              ),
           ],
         ),
       ),

@@ -43,6 +43,7 @@ class _StoreSettingsDialogState extends State<_StoreSettingsDialog> {
   late final TextEditingController _holderCtrl;
   late String _selectedBank;
   late String _selectedTheme;
+  late double _selectedFontScale;
   bool _isSaving = false;
 
   @override
@@ -55,6 +56,7 @@ class _StoreSettingsDialogState extends State<_StoreSettingsDialog> {
     _holderCtrl = TextEditingController(text: cfg.bankHolder);
     _selectedBank = _commonBanks.contains(cfg.bankName) ? cfg.bankName : _commonBanks.first;
     _selectedTheme = cfg.themeMode;
+    _selectedFontScale = widget.ctrl.fontScale;
   }
 
   @override
@@ -221,6 +223,28 @@ class _StoreSettingsDialogState extends State<_StoreSettingsDialog> {
                   ],
                   selected: {_selectedTheme},
                   onSelectionChanged: (v) => setState(() => _selectedTheme = v.first),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  '🔤 Cỡ Chữ Dễ Đọc (Hỗ trợ người lớn tuổi)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<double>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 1.0, label: Text('Thường', style: TextStyle(fontSize: 11))),
+                      ButtonSegment(value: 1.15, label: Text('Lớn', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                      ButtonSegment(value: 1.30, label: Text('Rất lớn', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
+                    ],
+                    selected: {_selectedFontScale},
+                    onSelectionChanged: (v) {
+                      setState(() => _selectedFontScale = v.first);
+                      widget.ctrl.setFontScale(v.first);
+                    },
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Text(

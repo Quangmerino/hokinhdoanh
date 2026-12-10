@@ -40,6 +40,10 @@ class BusinessController extends ChangeNotifier {
 
   UserModel? currentUser;
   bool get isAuthenticated => currentUser != null;
+  bool get isOwner => currentUser?.isOwner ?? true;
+
+  double fontScale = 1.0; // 1.0 (Thường), 1.15 (Lớn), 1.30 (Rất lớn)
+  List<UserModel> staffAccounts = [];
 
   StoreConfig storeConfig = const StoreConfig();
   List<CategoryNode> categories = [];
@@ -99,6 +103,10 @@ class BusinessController extends ChangeNotifier {
       final savedTheme = await _tokenStorage.getThemeMode();
       if (savedTheme != null && savedTheme.isNotEmpty) {
         storeConfig = storeConfig.copyWith(themeMode: savedTheme);
+      }
+      final savedFontScale = await _tokenStorage.getFontScale();
+      if (savedFontScale != null && savedFontScale >= 0.9 && savedFontScale <= 1.5) {
+        fontScale = savedFontScale;
       }
 
       String? token = await _tokenStorage.getToken();
@@ -307,6 +315,7 @@ class BusinessController extends ChangeNotifier {
     orders = [];
     cashTransactions = [];
     posCart = [];
+    staffAccounts = [];
     _serverFundBalance = null;
 
     selectedCategoryId = null;
@@ -486,10 +495,76 @@ class BusinessController extends ChangeNotifier {
   int get totalInventoryCostValue =>
       products.fold(0, (sum, p) => sum + (p.stockQty * p.costPrice).round());
 
-  /// Tổng số thông báo chưa đọc (mặt hàng tồn < 10 + bản tin giá thị trường hôm nay)
+  /// Danh sách mặt hàng sắp hết hạn hoặc đã quá hạn sử dụng (<= 30 ngày)
+  List<ProductModel> get expiringSoonProducts =>
+      products.where((p) => p.isExpiringSoon).toList()
+        ..sort((a, b) => (a.daysUntilExpiry ?? 999).compareTo(b.daysUntilExpiry ?? 999));
+
+  /// Tổng số thông báo chưa đọc (tồn < 10 + sắp hết HSD + bản tin giá thị trường)
   int get totalAlertCount =>
       criticalLowStockProducts.length +
+      expiringSoonProducts.length +
       ((marketPriceFeed != null && !marketAlertRead) ? 1 : 0);
+
+  Future<void> setFontScale(double scale) async {
+    fontScale = scale.clamp(1.0, 1.35);
+    await _tokenStorage.saveFontScale(fontScale);
+    notifyListeners();
+  }
+
+  Future<String?> cancelOrder(int orderId) async {
+    try {
+      await orderApi.cancelOrder(orderId);
+      await refreshData();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Lỗi hủy đơn hàng: $e';
+    }
+  }
+
+  Future<void> loadStaffAccounts() async {
+    if (!isOwner) return;
+    try {
+      staffAccounts = await authApi.getStaffList();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<String?> createStaffAccount({
+    required String fullName,
+    required String phone,
+    required String password,
+  }) async {
+    try {
+      final created = await authApi.createStaff(
+        fullName: fullName,
+        phone: phone,
+        password: password,
+      );
+      staffAccounts.insert(0, created);
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Lỗi tạo tài khoản nhân viên: $e';
+    }
+  }
+
+  Future<String?> deleteStaffAccount(int staffId) async {
+    try {
+      await authApi.deleteStaff(staffId);
+      staffAccounts.removeWhere((s) => s.id == staffId);
+      notifyListeners();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Lỗi thu hồi tài khoản nhân viên: $e';
+    }
+  }
 
   void markMarketAlertRead() {
     if (!marketAlertRead) {
@@ -875,6 +950,7 @@ class BusinessController extends ChangeNotifier {
     required bool trackReturnableShell,
     required String specNote,
     String? imagePath,
+    String? expiryDate,
   }) async {
     try {
       int resolvedCatId = categoryId;
@@ -915,6 +991,7 @@ class BusinessController extends ChangeNotifier {
         trackReturnableShell: trackReturnableShell,
         specNote: specNote.trim(),
         imagePath: imagePath,
+        expiryDate: (expiryDate == null || expiryDate.trim().isEmpty) ? null : expiryDate.trim(),
       );
 
       ProductModel saved;

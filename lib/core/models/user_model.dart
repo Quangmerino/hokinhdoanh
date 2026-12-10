@@ -6,6 +6,8 @@ class UserModel {
   final String passwordHash;
   final String storeName;
   final String recoveryChannel; // 'sms', 'email', 'whatsapp', 'facebook'
+  final String role; // 'OWNER' or 'STAFF'
+  final int? ownerId;
   final String createdAt;
 
   const UserModel({
@@ -16,8 +18,12 @@ class UserModel {
     required this.passwordHash,
     required this.storeName,
     this.recoveryChannel = 'sms',
+    this.role = 'OWNER',
+    this.ownerId,
     required this.createdAt,
   });
+
+  bool get isOwner => role.toUpperCase() != 'STAFF';
 
   UserModel copyWith({
     int? id,
@@ -27,6 +33,8 @@ class UserModel {
     String? passwordHash,
     String? storeName,
     String? recoveryChannel,
+    String? role,
+    int? ownerId,
     String? createdAt,
   }) {
     return UserModel(
@@ -37,6 +45,8 @@ class UserModel {
       passwordHash: passwordHash ?? this.passwordHash,
       storeName: storeName ?? this.storeName,
       recoveryChannel: recoveryChannel ?? this.recoveryChannel,
+      role: role ?? this.role,
+      ownerId: ownerId ?? this.ownerId,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -63,6 +73,8 @@ class UserModel {
       passwordHash: map['password_hash'] as String? ?? '',
       storeName: map['store_name'] as String? ?? '',
       recoveryChannel: map['recovery_channel'] as String? ?? 'sms',
+      role: map['role'] as String? ?? 'OWNER',
+      ownerId: (map['owner_id'] as num?)?.toInt(),
       createdAt: map['created_at'] as String? ?? '',
     );
   }

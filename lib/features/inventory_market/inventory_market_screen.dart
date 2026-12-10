@@ -202,12 +202,14 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
   Widget _buildInventoryTab(BuildContext context, bool isDark) {
     final width = MediaQuery.sizeOf(context).width;
     final lowProducts = ctrl.criticalLowStockProducts;
+    final expiringProducts = ctrl.expiringSoonProducts;
 
     final filtered = ctrl.products.where((p) {
       if (_stockFilter == 'LOW_10' && p.stockQty >= BusinessController.lowStockAlertThreshold) {
         return false;
       }
       if (_stockFilter == 'OUT' && p.stockQty > 0) return false;
+      if (_stockFilter == 'EXPIRING' && !p.isExpiringSoon) return false;
       if (_stockFilter == 'SAFE' && p.stockQty < BusinessController.lowStockAlertThreshold) {
         return false;
       }
@@ -285,7 +287,7 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
             _buildKpiCard(
               context,
               'Giá Trị Tồn Kho',
-              AppFormatters.formatCompact(ctrl.totalInventoryCostValue),
+              ctrl.isOwner ? AppFormatters.formatCompact(ctrl.totalInventoryCostValue) : 'Ẩn (Nhân viên)',
               Icons.account_balance_wallet_outlined,
               isDark ? Colors.lightBlueAccent : Colors.blue.shade800,
             ),
@@ -361,6 +363,12 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
                     ),
                     ChoiceChip(
                       visualDensity: VisualDensity.compact,
+                      label: Text('⏰ Sắp hết HSD (${expiringProducts.length})', style: const TextStyle(fontSize: 11)),
+                      selected: _stockFilter == 'EXPIRING',
+                      onSelected: (_) => setState(() => _stockFilter = 'EXPIRING'),
+                    ),
+                    ChoiceChip(
+                      visualDensity: VisualDensity.compact,
                       label: Text(
                         '🟢 An toàn (${ctrl.products.length - lowProducts.length})',
                         style: const TextStyle(fontSize: 11),
@@ -427,9 +435,24 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                     Text(
-                      'Tồn hiện tại: ${p.formattedStock} • Giá vốn: ${AppFormatters.formatVnd(p.costPrice)}',
+                      'Tồn hiện tại: ${p.formattedStock}${ctrl.isOwner ? " • Giá vốn: ${AppFormatters.formatVnd(p.costPrice)}" : ""}',
                       style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54),
                     ),
+                    if (p.expiryDate != null && p.expiryDate!.isNotEmpty)
+                      Text(
+                        p.isExpired
+                            ? '⏰ ĐÃ HẾT HẠN: ${p.expiryDate}'
+                            : (p.isExpiringSoon
+                                ? '⏰ Sắp hết hạn (${p.daysUntilExpiry} ngày): ${p.expiryDate}'
+                                : '📅 HSD: ${p.expiryDate}'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: p.isExpiringSoon ? FontWeight.bold : FontWeight.normal,
+                          color: p.isExpired
+                              ? Colors.red
+                              : (p.isExpiringSoon ? Colors.orange.shade800 : Colors.grey),
+                        ),
+                      ),
                   ],
                 ),
               ),

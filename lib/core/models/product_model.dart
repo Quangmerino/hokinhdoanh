@@ -18,6 +18,7 @@ class ProductModel {
   final bool trackReturnableShell;
   final String specNote;
   final String? imagePath;
+  final String? expiryDate; // YYYY-MM-DD (tùy chọn)
 
   const ProductModel({
     required this.id,
@@ -37,7 +38,28 @@ class ProductModel {
     this.trackReturnableShell = false,
     this.specNote = '',
     this.imagePath,
+    this.expiryDate,
   });
+
+  int? get daysUntilExpiry {
+    if (expiryDate == null || expiryDate!.trim().isEmpty) return null;
+    final exp = DateTime.tryParse(expiryDate!.trim());
+    if (exp == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final expDay = DateTime(exp.year, exp.month, exp.day);
+    return expDay.difference(today).inDays;
+  }
+
+  bool get isExpired {
+    final d = daysUntilExpiry;
+    return d != null && d < 0;
+  }
+
+  bool get isExpiringSoon {
+    final d = daysUntilExpiry;
+    return d != null && d <= 30;
+  }
 
   bool get hasPackUnit => packUnitName.trim().isNotEmpty && packRate > 0;
 
@@ -80,6 +102,7 @@ class ProductModel {
     bool? trackReturnableShell,
     String? specNote,
     String? imagePath,
+    String? expiryDate,
   }) {
     return ProductModel(
       id: id,
@@ -99,6 +122,7 @@ class ProductModel {
       trackReturnableShell: trackReturnableShell ?? this.trackReturnableShell,
       specNote: specNote ?? this.specNote,
       imagePath: imagePath ?? this.imagePath,
+      expiryDate: expiryDate ?? this.expiryDate,
     );
   }
 
@@ -143,6 +167,7 @@ class ProductModel {
       trackReturnableShell: ((map['track_shell'] as num?)?.toInt() ?? 0) == 1,
       specNote: map['spec_note'] as String? ?? '',
       imagePath: map['image_path'] as String?,
+      expiryDate: map['expiry_date'] as String?,
     );
   }
 }

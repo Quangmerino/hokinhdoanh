@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/controllers/business_controller.dart';
 import '../../core/models/models.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/barcode_scanner_dialog.dart';
 import '../../core/widgets/quick_amount_chips.dart';
 
 class PosOrderScreen extends StatefulWidget {
@@ -315,29 +316,80 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                     style: TextStyle(fontSize: 12, color: Colors.grey),
                   )
                 else ...[
-                  // Thanh tìm kiếm nhanh trên POS
-                  SizedBox(
-                    height: 40,
-                    child: TextField(
-                      controller: _searchCtrl,
-                      decoration: InputDecoration(
-                        hintText: 'Tìm nhanh tên hàng hoặc mã SKU...',
-                        prefixIcon: const Icon(Icons.search, size: 18),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 16),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  // Thanh tìm kiếm nhanh + nút Quét mã vạch Camera trên POS
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 40,
+                          child: TextField(
+                            controller: _searchCtrl,
+                            decoration: InputDecoration(
+                              hintText: 'Tìm nhanh tên hàng hoặc mã SKU...',
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              suffixIcon: _searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 16),
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                    )
+                                  : null,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            onChanged: (v) => setState(() => _searchQuery = v),
+                          ),
+                        ),
                       ),
-                      onChanged: (v) => setState(() => _searchQuery = v),
-                    ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        height: 40,
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () async {
+                            final code = await showBarcodeScannerDialog(
+                              context,
+                              title: 'Quét mã vạch thêm vào giỏ',
+                            );
+                            if (code == null || !mounted) return;
+                            final cleanCode = code.trim().toLowerCase();
+                            final matched = ctrl.products
+                                .where((p) => p.sku.trim().toLowerCase() == cleanCode)
+                                .firstOrNull;
+                            if (matched != null) {
+                              ctrl.addProductToCart(matched);
+                              if (_selectedHouseholdId == 0) _syncPaidAmountToTotal();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('✅ Đã thêm "${matched.name}" vào giỏ hàng!'),
+                                  backgroundColor: const Color(0xFF0F766E),
+                                  duration: const Duration(seconds: 2),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            } else {
+                              _searchCtrl.text = code;
+                              setState(() => _searchQuery = code);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('Không tìm thấy mã "$code" trong kho. Hãy kiểm tra lại SKU sản phẩm.'),
+                                  backgroundColor: Colors.orange.shade800,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.qr_code_scanner, size: 18),
+                          label: const Text('Quét mã', style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    ],
                   ),
                   if (ctrl.categories.isNotEmpty) ...[
                     const SizedBox(height: 6),
