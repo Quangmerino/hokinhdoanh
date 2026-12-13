@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/controllers/business_controller.dart';
 import '../../core/models/models.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/modern_ui.dart';
 import 'dialogs/category_dialog.dart';
 import 'dialogs/product_dialog.dart';
 import 'dialogs/supplier_dialog.dart';
@@ -177,230 +178,139 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
     final hasAnyFilter = selectedCat != null || selectedSup != null || _lowStockOnly || _searchQuery.isNotEmpty;
 
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        // Top Action Bar
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: 'category',
-                      icon: Icon(Icons.account_tree_outlined, size: 16),
-                      label: Text('Theo Danh mục', style: TextStyle(fontSize: 12)),
-                    ),
-                    ButtonSegment(
-                      value: 'supplier',
-                      icon: Icon(Icons.local_shipping_outlined, size: 16),
-                      label: Text('Theo NCC', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
-                  selected: {ctrl.treeMode},
-                  onSelectionChanged: (val) => ctrl.setTreeMode(val.first),
-                ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                      onPressed: () => showCategoryDialog(context, ctrl),
-                      icon: const Icon(Icons.create_new_folder_outlined, size: 16),
-                      label: const Text('+ Danh mục'),
-                    ),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-                      onPressed: () => showSupplierDialog(context, ctrl),
-                      icon: const Icon(Icons.local_shipping_outlined, size: 16),
-                      label: const Text('+ Nhà cung cấp'),
-                    ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                      onPressed: () => showProductDialog(context, ctrl),
-                      icon: const Icon(Icons.add_box_outlined, size: 16),
-                      label: const Text('+ Mặt hàng'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pagePad = AppLayout.pagePadding(width);
+        final cardPad = AppLayout.cardPadding(width);
+        final gap = AppLayout.gap(width);
 
-        // Empty State Onboarding Banner
-        if (ctrl.categories.isEmpty && ctrl.suppliers.isEmpty && ctrl.products.isEmpty)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF134E4A), Color(0xFF0F172A)],
-              ),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Khởi tạo dữ liệu tự do 100%',
-                  style: TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold, fontSize: 12),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Chào mừng bạn! Hãy tự tạo Danh mục, Nhà cung cấp và Mặt hàng theo đúng mô hình kinh doanh của bạn.',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+        final treeAndSuppliersPane = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Hierarchical Tree Card
+            Card(
+              child: Padding(
+                padding: cardPad,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ElevatedButton(
-                      onPressed: () => showCategoryDialog(context, ctrl),
-                      child: const Text('Bước 1: + Tự tạo Danh mục'),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => showSupplierDialog(context, ctrl),
-                      child: const Text('Bước 2: + Tự tạo Nhà cung cấp'),
-                    ),
-                    ElevatedButton(
-                      onPressed: () => showProductDialog(context, ctrl),
-                      child: const Text('Bước 3: + Tự thêm Mặt hàng'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-        // Hierarchical Tree Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      ctrl.treeMode == 'category'
-                          ? '🌳 Quản Lý Danh Mục (${ctrl.categories.length})'
-                          : '🚚 Quản Lý Nhà Cung Cấp (${ctrl.suppliers.length})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    TextButton(
-                      onPressed: () => ctrl.selectTreeFilter(categoryId: null, supplierId: null),
-                      child: const Text('Xem tất cả'),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                if (ctrl.treeMode == 'category')
-                  roots.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: Text('Chưa có danh mục nào. Hãy bấm "+ Danh mục" để tạo.')),
-                        )
-                      : Column(
-                          children: roots.map((r) => _buildCategoryTreeNode(context, r)).toList(),
-                        )
-                else
-                  ctrl.suppliers.isEmpty
-                      ? const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Center(child: Text('Chưa có Nhà cung cấp nào. Hãy bấm "+ Nhà cung cấp" để tạo.')),
-                        )
-                      : Column(
-                          children: ctrl.suppliers.map((s) => _buildSupplierTreeNode(context, s)).toList(),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            ctrl.treeMode == 'category'
+                                ? '🌳 Quản Lý Danh Mục (${ctrl.categories.length})'
+                                : '🚚 Quản Lý Nhà Cung Cấp (${ctrl.suppliers.length})',
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
                         ),
-              ],
+                        TextButton(
+                          onPressed: () => ctrl.selectTreeFilter(categoryId: null, supplierId: null),
+                          child: const Text('Xem tất cả'),
+                        ),
+                      ],
+                    ),
+                    const Divider(),
+                    if (ctrl.treeMode == 'category')
+                      roots.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Center(child: Text('Chưa có danh mục nào. Hãy bấm "+ Danh mục" để tạo.')),
+                            )
+                          : Column(
+                              children: roots.map((r) => _buildCategoryTreeNode(context, r)).toList(),
+                            )
+                    else
+                      ctrl.suppliers.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: Center(child: Text('Chưa có Nhà cung cấp nào. Hãy bấm "+ Nhà cung cấp" để tạo.')),
+                            )
+                          : Column(
+                              children: ctrl.suppliers.map((s) => _buildSupplierTreeNode(context, s)).toList(),
+                            ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Active Suppliers in Selected Branch (only when in Category tree mode to avoid duplication)
-        if (ctrl.treeMode == 'category') ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            if (ctrl.treeMode == 'category') ...[
+              SizedBox(height: gap),
+              // Active Suppliers in Selected Branch
+              Card(
+                child: Padding(
+                  padding: cardPad,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '🚚 Nhà cung cấp thuộc nhánh (${filteredSuppliers.length})',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '🚚 Nhà cung cấp thuộc nhánh (${filteredSuppliers.length})',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => showSupplierDialog(context, ctrl),
+                            child: const Text('+ Thêm NCC'),
+                          ),
+                        ],
                       ),
-                      TextButton(
-                        onPressed: () => showSupplierDialog(context, ctrl),
-                        child: const Text('+ Thêm NCC'),
-                      ),
+                      if (filteredSuppliers.isEmpty)
+                        const Text(
+                          'Chưa có nhà cung cấp nào gắn với nhánh này.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        )
+                      else
+                        ...filteredSuppliers.map((s) => ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const CircleAvatar(child: Text('🚚')),
+                              title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text(
+                                'SĐT: ${s.phone.isEmpty ? "---" : s.phone} • Nợ phải trả: ${AppFormatters.formatVnd(s.payableDebt)}',
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Sửa nhà cung cấp',
+                                    icon: const Icon(Icons.edit_outlined, size: 18),
+                                    onPressed: () => showSupplierDialog(context, ctrl, editSupplier: s),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Xóa nhà cung cấp',
+                                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                    onPressed: () => _confirmDeleteSupplier(s),
+                                  ),
+                                ],
+                              ),
+                            )),
                     ],
                   ),
-                  if (filteredSuppliers.isEmpty)
-                    const Text(
-                      'Chưa có nhà cung cấp nào gắn với nhánh này.',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    )
-                  else
-                    ...filteredSuppliers.map((s) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const CircleAvatar(child: Text('🚚')),
-                          title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(
-                            'SĐT: ${s.phone.isEmpty ? "---" : s.phone} • Nợ phải trả: ${AppFormatters.formatVnd(s.payableDebt)}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Sửa nhà cung cấp',
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                onPressed: () => showSupplierDialog(context, ctrl, editSupplier: s),
-                              ),
-                              IconButton(
-                                tooltip: 'Xóa nhà cung cấp',
-                                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                onPressed: () => _confirmDeleteSupplier(s),
-                              ),
-                            ],
-                          ),
-                        )),
-                ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
+            ],
+          ],
+        );
 
-        // Products List in Selected Branch
-        Card(
+        final productsPane = Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: cardPad,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '📦 Danh sách Mặt hàng (${filteredProducts.length}/${ctrl.products.length})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    Expanded(
+                      child: Text(
+                        '📦 Danh sách Mặt hàng (${filteredProducts.length}/${ctrl.products.length})',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
                     ),
                     if (selectedCat != null || selectedSup != null)
                       TextButton.icon(
@@ -438,13 +348,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: SizedBox(
-                        height: 44,
+                        height: AppLayout.inputHeight,
                         child: TextField(
                           controller: _searchCtrl,
                           decoration: InputDecoration(
@@ -656,8 +566,125 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ],
             ),
           ),
-        ),
-      ],
+        );
+
+        return ListView(
+          padding: pagePad,
+          children: [
+            // Top Action Bar
+            Card(
+              child: Padding(
+                padding: cardPad,
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SegmentedButton<String>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: 'category',
+                          icon: Icon(Icons.account_tree_outlined, size: 16),
+                          label: Text('Theo Danh mục', style: TextStyle(fontSize: 12)),
+                        ),
+                        ButtonSegment(
+                          value: 'supplier',
+                          icon: Icon(Icons.local_shipping_outlined, size: 16),
+                          label: Text('Theo NCC', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                      selected: {ctrl.treeMode},
+                      onSelectionChanged: (val) => ctrl.setTreeMode(val.first),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          onPressed: () => showCategoryDialog(context, ctrl),
+                          icon: const Icon(Icons.create_new_folder_outlined, size: 16),
+                          label: const Text('+ Danh mục'),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          onPressed: () => showSupplierDialog(context, ctrl),
+                          icon: const Icon(Icons.local_shipping_outlined, size: 16),
+                          label: const Text('+ Nhà cung cấp'),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                          onPressed: () => showProductDialog(context, ctrl),
+                          icon: const Icon(Icons.add_box_outlined, size: 16),
+                          label: const Text('+ Mặt hàng'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(height: gap),
+
+            // Empty State Onboarding Banner
+            if (ctrl.categories.isEmpty && ctrl.suppliers.isEmpty && ctrl.products.isEmpty) ...[
+              Container(
+                padding: cardPad,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF134E4A), Color(0xFF0F172A)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Khởi tạo dữ liệu tự do 100%',
+                      style: TextStyle(color: Colors.tealAccent, fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Chào mừng bạn! Hãy tự tạo Danh mục, Nhà cung cấp và Mặt hàng theo đúng mô hình kinh doanh của bạn.',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton(
+                          onPressed: () => showCategoryDialog(context, ctrl),
+                          child: const Text('Bước 1: + Tự tạo Danh mục'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => showSupplierDialog(context, ctrl),
+                          child: const Text('Bước 2: + Tự tạo Nhà cung cấp'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => showProductDialog(context, ctrl),
+                          child: const Text('Bước 3: + Tự thêm Mặt hàng'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: gap),
+            ],
+
+            ResponsiveTwoPane(
+              left: treeAndSuppliersPane,
+              right: productsPane,
+              leftFlex: 4,
+              rightFlex: 7,
+              gap: gap,
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -671,20 +698,22 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final directSups = ctrl.suppliers.where((s) => s.categoryIds.contains(cat.id)).toList();
     final isSelected = ctrl.selectedCategoryId == cat.id && ctrl.selectedSupplierId == null;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
         color: isSelected
             ? (isDark ? Colors.teal.shade900.withValues(alpha: 0.5) : Colors.teal.shade50)
             : (isDark ? const Color(0xFF152238) : Colors.white),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isSelected
-              ? Colors.teal
-              : (isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isSelected
+                ? Colors.teal
+                : (isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
+          ),
         ),
-      ),
-      child: Column(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
@@ -780,6 +809,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             ),
         ],
       ),
+      ),
     );
   }
 
@@ -787,20 +817,22 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isSelected = ctrl.selectedSupplierId == sup.id && ctrl.selectedCategoryId == null;
     final supCats = ctrl.categories.where((c) => sup.categoryIds.contains(c.id)).toList();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
         color: isSelected
             ? (isDark ? Colors.indigo.shade900.withValues(alpha: 0.5) : Colors.indigo.shade50)
             : (isDark ? const Color(0xFF152238) : Colors.white),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isSelected
-              ? Colors.indigo
-              : (isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isSelected
+                ? Colors.indigo
+                : (isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
+          ),
         ),
-      ),
-      child: ListTile(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
         dense: true,
         onTap: () => ctrl.selectTreeFilter(categoryId: null, supplierId: sup.id),
         leading: const Text('🚚', style: TextStyle(fontSize: 18)),
@@ -826,6 +858,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               ),
           ],
         ),
+      ),
       ),
     );
   }

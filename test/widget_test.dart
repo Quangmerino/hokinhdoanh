@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ho_kinh_doanh/core/services/location_service.dart';
+import 'package:ho_kinh_doanh/core/storage/token_storage.dart';
+import 'package:ho_kinh_doanh/core/theme/app_theme.dart';
 import 'package:ho_kinh_doanh/core/utils/security_helper.dart';
 import 'package:ho_kinh_doanh/core/utils/validators.dart';
+import 'package:ho_kinh_doanh/core/widgets/modern_ui.dart';
 import 'package:ho_kinh_doanh/main.dart';
 
 void main() {
@@ -12,10 +16,60 @@ void main() {
   });
   testWidgets('App smoke test', (WidgetTester tester) async {
     await tester.pumpWidget(const HoKinhDoanhApp());
+    await tester.pumpAndSettle();
     expect(find.byType(HoKinhDoanhApp), findsOneWidget);
     // Unauthenticated user should see LoginScreen
     expect(find.byType(LoginScreen), findsOneWidget);
-    expect(find.text('Đăng Nhập'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Đăng nhập'), findsOneWidget);
+  });
+
+  testWidgets('POS opens first and preserves the cart when changing layout', (
+    tester,
+  ) async {
+    final ctrl = BusinessController();
+    addTearDown(ctrl.dispose);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 740);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    ctrl.products = [
+      const ProductModel(
+        id: 1,
+        sku: 'TRA',
+        name: 'Trà xanh',
+        categoryId: 1,
+        baseUnit: 'Chai',
+        stockQty: 40,
+        retailPrice: 12000,
+        packUnitName: 'Thùng lớn',
+        packRate: 24,
+        packPrice: 260000,
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: MainNavigationShell(controller: ctrl),
+      ),
+    );
+
+    expect(find.byType(PosOrderScreen), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.tap(find.text('Trà xanh'));
+    await tester.pumpAndSettle();
+    expect(ctrl.posCart.single.product.sku, 'TRA');
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Thanh toán'));
+    await tester.pumpAndSettle();
+    expect(find.text('Thanh toán đơn bán').hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(1440, 900);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('Thanh toán đơn bán').hitTestable(), findsOneWidget);
+    expect(ctrl.posCart.single.product.sku, 'TRA');
+    expect(tester.takeException(), isNull);
   });
 
   test('StoreConfig themeMode serialization & defaults', () {
@@ -175,5 +229,129 @@ void main() {
       createdAt: '2026-12-10',
     );
     expect(ctrl.isOwner, isFalse);
+  });
+
+  test('TokenStorage persists token, cached user, store config, and last identifier', () async {
+    final storage = TokenStorage();
+    const user = UserModel(
+      id: 7,
+      fullName: 'Chủ Cửa Hàng',
+      phone: '0901234567',
+      email: 'chu@shop.vn',
+      passwordHash: 'secret-should-not-persist',
+      storeName: 'Tạp Hóa Minh Quang',
+      role: 'OWNER',
+      createdAt: '2026-12-12',
+    );
+    const store = StoreConfig(
+      storeName: 'Tạp Hóa Minh Quang',
+      bankName: 'Vietcombank',
+      bankAccount: '0123456789',
+    );
+
+    await storage.saveToken('jwt-token-123');
+    await storage.saveUser(user);
+    await storage.saveStoreConfig(store);
+    await storage.saveLastIdentifier('0901234567');
+
+    expect(await storage.getToken(), 'jwt-token-123');
+    final restoredUser = await storage.getUser();
+    expect(restoredUser, isNotNull);
+    expect(restoredUser!.fullName, 'Chủ Cửa Hàng');
+    expect(restoredUser.phone, '0901234567');
+    expect(restoredUser.passwordHash, isEmpty);
+
+    final restoredStore = await storage.getStoreConfig();
+    expect(restoredStore, isNotNull);
+    expect(restoredStore!.storeName, 'Tạp Hóa Minh Quang');
+    expect(await storage.getLastIdentifier(), '0901234567');
+  });
+
+  testWidgets('App restores persisted session immediately without showing LoginScreen', (
+    tester,
+  ) async {
+    const cachedUser = UserModel(
+      id: 10,
+      fullName: 'Nguyễn Minh Quang',
+      phone: '0988888888',
+      email: 'quang@shop.vn',
+      passwordHash: '',
+      storeName: 'Cửa Hàng Quang',
+      createdAt: '2026-12-12',
+    );
+    SharedPreferences.setMockInitialValues({
+      'hkd_access_token': 'persisted-valid-token',
+      'hkd_cached_user': jsonEncode(cachedUser.toMap()),
+      'hkd_cached_store_config': jsonEncode(
+        const StoreConfig(storeName: 'Cửa Hàng Quang').toMap(),
+      ),
+    });
+
+    await tester.pumpWidget(const HoKinhDoanhApp());
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(MainNavigationShell), findsOneWidget);
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Cửa Hàng Quang'), findsOneWidget);
+  });
+
+  testWidgets('Responsive inner screens render cleanly with uniform KPI heights on mobile and desktop', (
+    tester,
+  ) async {
+    final ctrl = BusinessController();
+    addTearDown(ctrl.dispose);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    ctrl.categories = [
+      const CategoryNode(id: 1, name: 'Đồ uống', icon: '🥤', materializedPath: '/1/'),
+    ];
+    ctrl.products = [
+      const ProductModel(id: 1, sku: 'SP1', name: 'Nước suối', categoryId: 1, baseUnit: 'Chai', stockQty: 5, retailPrice: 5000),
+      const ProductModel(id: 2, sku: 'SP2', name: 'Trà xanh', categoryId: 1, baseUnit: 'Chai', stockQty: 25, retailPrice: 10000),
+    ];
+    ctrl.households = [
+      const HouseholdModel(id: 1, name: 'Hộ Anh Nam', headName: 'Anh Nam', phone: '0901111222', currentDebt: 150000, containerOwed: 2),
+    ];
+
+    for (final size in const [Size(375, 812), Size(1440, 900)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Scaffold(body: ReportsCashflowScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final kpiFinder = find.byType(ModernKpiCard);
+      expect(kpiFinder, findsNWidgets(6));
+      final firstSize = tester.getSize(kpiFinder.at(0));
+      final secondSize = tester.getSize(kpiFinder.at(1));
+      expect(firstSize.width, closeTo(secondSize.width, 0.5));
+      expect(firstSize.height, closeTo(secondSize.height, 0.5));
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Scaffold(body: HouseholdDebtScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ResponsiveTwoPane), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Scaffold(body: CatalogScreen(controller: ctrl, onSwitchToPos: () {})),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ResponsiveTwoPane), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 }

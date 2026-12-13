@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/controllers/business_controller.dart';
+import '../../core/services/pwa_install.dart';
 import '../../core/utils/formatters.dart';
 
 const String _appLiveUrl = 'https://quangmerino.github.io/hokinhdoanh/';
@@ -51,6 +52,8 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
   String _requestType = 'FEATURE'; // 'BUG', 'FEATURE', 'HELP'
   String _module = 'Bán / Nhập hàng (POS)';
   String? _generatedTicket;
+  late final VoidCallback _stopListeningForInstall;
+  String? _installMessage;
 
   static const _modules = [
     'Danh mục & Mặt hàng',
@@ -66,6 +69,9 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
   void initState() {
     super.initState();
     _activeTab = widget.initialTab;
+    _stopListeningForInstall = listenForPwaInstallChanges(() {
+      if (mounted) setState(() {});
+    });
     final userPhone = widget.ctrl.currentUser?.phone ?? '';
     if (userPhone.isNotEmpty) {
       _contactCtrl.text = userPhone;
@@ -74,6 +80,7 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
 
   @override
   void dispose() {
+    _stopListeningForInstall();
     _descCtrl.dispose();
     _contactCtrl.dispose();
     super.dispose();
@@ -169,10 +176,7 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
                             'Hướng Dẫn & Hỗ Trợ Người Dùng',
                             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           ),
-                          Text(
-                            'Cách dùng hiệu quả • Báo lỗi • Cài App miễn phí',
-                            style: TextStyle(fontSize: 11, color: Colors.grey),
-                          ),
+
                         ],
                       ),
                     ),
@@ -195,8 +199,8 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
                     ),
                     segments: const [
                       ButtonSegment(value: 0, icon: Icon(Icons.menu_book_outlined, size: 15), label: Text('Hướng dẫn')),
-                      ButtonSegment(value: 1, icon: Icon(Icons.bug_report_outlined, size: 15), label: Text('Hỗ trợ / Lỗi')),
-                      ButtonSegment(value: 2, icon: Icon(Icons.install_mobile, size: 15), label: Text('Cài App')),
+                      ButtonSegment(value: 1, icon: Icon(Icons.bug_report_outlined, size: 15), label: Text('Hỗ trợ')),
+                      ButtonSegment(value: 2, icon: Icon(Icons.install_mobile, size: 15), label: Text('Cài app')),
                     ],
                     selected: {_activeTab},
                     onSelectionChanged: (v) => setState(() => _activeTab = v.first),
@@ -215,7 +219,7 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
               children: [
                 if (_activeTab == 0) _buildUserGuideTab(isDark),
                 if (_activeTab == 1) _buildSupportRequestTab(isDark),
-                if (_activeTab == 2) _buildPwaInstallTab(isDark),
+                if (_activeTab == 2) _buildPwaInstallTab(),
               ],
             ),
           ),
@@ -472,100 +476,113 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
     );
   }
 
-  // ==================== TAB 3: CÀI APP RA MÀN HÌNH CHÍNH (PWA) ====================
-  Widget _buildPwaInstallTab(bool isDark) {
+  Future<void> _installPwa() async {
+    final outcome = await promptPwaInstall();
+    if (!mounted) return;
+    setState(() => _installMessage = switch (outcome) {
+      'accepted' => 'Đã chấp nhận cài đặt. Tìm Sổ Tay HKD trong danh sách ứng dụng.',
+      'dismissed' => 'Bạn có thể cài lại từ menu của trình duyệt.',
+      _ => 'Hãy dùng menu của trình duyệt theo hướng dẫn bên dưới.',
+    });
+  }
+
+  Widget _buildPwaInstallTab() {
+    final state = pwaInstallState;
+    final theme = Theme.of(context);
+    final appUrl = kIsWeb ? Uri.base.resolve('.').toString() : _appLiveUrl;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isDark ? Colors.teal.shade900.withValues(alpha: 0.35) : const Color(0xFFE0F2F1),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
+        Text(
+          'Cài Sổ Tay HKD',
+          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          state == 'installed'
+              ? 'Bạn đang mở ứng dụng đã cài.'
+              : 'Thêm biểu tượng ứng dụng để mở nhanh từ màn hình chính.',
+          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+        ),
+        if (state == 'ready') ...[
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _installPwa,
+            icon: const Icon(Icons.install_mobile),
+            label: const Text('Cài ứng dụng'),
           ),
-          child: const Text(
-            '📲 Cài trực tiếp "Sổ Tay HKD" ra màn hình chính điện thoại hoàn toàn MIỄN PHÍ — mở lên toàn màn hình như ứng dụng tải từ App Store / CH Play và tự động cập nhật bản mới!',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        ],
+        if (_installMessage case final message?) ...[
+          const SizedBox(height: 12),
+          Semantics(liveRegion: true, child: Text(message)),
+        ],
+        if (state != 'installed') ...[
+          const SizedBox(height: 16),
+          _buildInstallCard(
+            icon: Icons.phone_iphone,
+            title: 'Safari trên iPhone và iPad',
+            steps: const [
+              '1. Mở đường dẫn trong Safari, sau đó chọn Chia sẻ.',
+              '2. Chọn Thêm vào màn hình chính rồi bấm Thêm.',
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-
-        _buildInstallCard(
-          isDark: isDark,
-          icon: Icons.phone_iphone,
-          title: 'Dành cho iPhone / iPad (Mở bằng Safari)',
-          steps: const [
-            '1. Mở đường dẫn ứng dụng bằng trình duyệt Safari trên iPhone.',
-            '2. Bấm nút Chia sẻ (biểu tượng ô vuông có mũi tên hướng lên ⬆️) ở giữa cạnh dưới màn hình.',
-            '3. Cuộn xuống chọn "Thêm vào MH chính" (Add to Home Screen) → bấm "Thêm".',
-            '4. Biểu tượng "Sổ Tay HKD" sẽ xuất hiện ngay trên màn hình chính!',
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        _buildInstallCard(
-          isDark: isDark,
-          icon: Icons.phone_android,
-          title: 'Dành cho Android (Mở bằng Chrome)',
-          steps: const [
-            '1. Mở đường dẫn ứng dụng bằng trình duyệt Google Chrome.',
-            '2. Bấm biểu tượng 3 chấm (⋮) ở góc trên bên phải.',
-            '3. Chọn "Cài đặt ứng dụng" hoặc "Thêm vào màn hình chính" → bấm "Cài đặt".',
-            '4. Mở ứng dụng trực tiếp từ màn hình chính như app thông thường!',
-          ],
-        ),
-        const SizedBox(height: 14),
-
+          const SizedBox(height: 8),
+          _buildInstallCard(
+            icon: Icons.install_desktop,
+            title: 'Chrome hoặc Edge',
+            steps: const [
+              '1. Mở ứng dụng trong trình duyệt và mở menu hoặc biểu tượng cài trên thanh địa chỉ.',
+              '2. Chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.',
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: () {
-            Clipboard.setData(const ClipboardData(text: _appLiveUrl));
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: appUrl));
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Đã sao chép đường dẫn ứng dụng: $_appLiveUrl'),
-                backgroundColor: Color(0xFF0F766E),
-                behavior: SnackBarBehavior.floating,
-              ),
+              const SnackBar(content: Text('Đã sao chép đường dẫn ứng dụng')),
             );
           },
-          icon: const Icon(Icons.copy, size: 16),
-          label: const Text('Sao chép link ứng dụng gửi cho người thân'),
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Sao chép đường dẫn'),
         ),
       ],
     );
   }
 
   Widget _buildInstallCard({
-    required bool isDark,
     required IconData icon,
     required String title,
     required List<String> steps,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF152238) : Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: const Color(0xFF0F766E)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final step in steps)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(step, style: theme.textTheme.bodyMedium),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...steps.map((line) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(line, style: const TextStyle(fontSize: 12, height: 1.4)),
-              )),
-        ],
+          ],
+        ),
       ),
     );
   }

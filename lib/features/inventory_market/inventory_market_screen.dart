@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import '../../core/controllers/business_controller.dart';
 import '../../core/models/models.dart';
 import '../../core/services/location_service.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/modern_ui.dart';
 
 class InventoryMarketScreen extends StatefulWidget {
   final BusinessController controller;
+  final ValueChanged<int>? onSubTabChanged;
   final int initialSubTab; // 0 = Tồn kho trực quan, 1 = Giá thị trường
 
   const InventoryMarketScreen({
     super.key,
     required this.controller,
     this.initialSubTab = 0,
+    this.onSubTabChanged,
   });
 
   @override
@@ -150,57 +154,80 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final subTab = widget.onSubTabChanged == null ? _subTab : widget.initialSubTab;
     final lowCount = ctrl.criticalLowStockProducts.length;
 
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        // Sub-tab switcher: Tồn Kho Trực Quan vs Giá Thị Trường
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: SegmentedButton<int>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                  value: 0,
-                  icon: const Icon(Icons.inventory_2_outlined, size: 17),
-                  label: Text(
-                    lowCount > 0 ? 'Tồn Kho ($lowCount cảnh báo)' : 'Tồn Kho Trực Quan',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                const ButtonSegment(
-                  value: 1,
-                  icon: Icon(Icons.trending_up, size: 17),
-                  label: Text(
-                    'Giá Thị Trường',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-              selected: {_subTab},
-              onSelectionChanged: (val) {
-                setState(() => _subTab = val.first);
-                if (val.first == 1) {
-                  ctrl.markMarketAlertRead();
-                  if (ctrl.marketPriceFeed == null && !ctrl.isLoadingMarketPrices) {
-                    ctrl.loadMarketPrices();
-                  }
-                }
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pagePad = AppLayout.pagePadding(width);
+        final cardPad = AppLayout.cardPadding(width);
+        final gap = AppLayout.gap(width);
 
-        if (_subTab == 0) _buildInventoryTab(context, isDark) else _buildMarketPriceTab(context, isDark),
-      ],
+        return ListView(
+          padding: pagePad,
+          children: [
+            // Sub-tab switcher: Tồn Kho Trực Quan vs Giá Thị Trường
+            Card(
+              child: Padding(
+                padding: cardPad,
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: 0,
+                      icon: const Icon(Icons.inventory_2_outlined, size: 17),
+                      label: Text(
+                        lowCount > 0 ? 'Tồn kho ($lowCount)' : 'Tồn kho',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const ButtonSegment(
+                      value: 1,
+                      icon: Icon(Icons.trending_up, size: 17),
+                      label: Text(
+                        'Giá thị trường',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                  selected: {subTab},
+                  onSelectionChanged: (val) {
+                    if (widget.onSubTabChanged case final onChanged?) {
+                      onChanged(val.first);
+                    } else {
+                      setState(() => _subTab = val.first);
+                    }
+                    if (val.first == 1) {
+                      ctrl.markMarketAlertRead();
+                      if (ctrl.marketPriceFeed == null && !ctrl.isLoadingMarketPrices) {
+                        ctrl.loadMarketPrices();
+                      }
+                    }
+                  },
+                ),
+              ),
+            ),
+            SizedBox(height: gap),
+
+            if (subTab == 0)
+              _buildInventoryTab(context, isDark, gap: gap, cardPad: cardPad)
+            else
+              _buildMarketPriceTab(context, isDark),
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildInventoryTab(BuildContext context, bool isDark) {
-    final width = MediaQuery.sizeOf(context).width;
+  Widget _buildInventoryTab(
+    BuildContext context,
+    bool isDark, {
+    required double gap,
+    required EdgeInsets cardPad,
+  }) {
+    final semantic = context.appColors;
+    final colors = Theme.of(context).colorScheme;
     final lowProducts = ctrl.criticalLowStockProducts;
     final expiringProducts = ctrl.expiringSoonProducts;
 
@@ -268,56 +295,61 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
           const SizedBox(height: 12),
         ],
 
-        // 4 KPI Cards trực quan
-        GridView.count(
-          crossAxisCount: width >= 840 ? 4 : 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          childAspectRatio: width >= 840 ? 2.1 : 1.75,
+        // 4 KPI Cards trực quan đồng đều kích thước
+        ResponsiveKpiGrid(
+          maxColumns: 4,
+          minItemWidth: 165,
+          spacing: gap,
           children: [
-            _buildKpiCard(
-              context,
-              'Tổng Mặt Hàng',
-              '${ctrl.products.length} SP',
-              Icons.inventory_2_outlined,
-              isDark ? Colors.tealAccent : Colors.teal.shade800,
+            ModernKpiCard(
+              label: 'Tổng mặt hàng',
+              value: '${ctrl.products.length} SP',
+              subtitle: 'Đang theo dõi kho',
+              icon: Icons.inventory_2_rounded,
+              accentColor: colors.primary,
+              accentBg: colors.primaryContainer.withValues(alpha: 0.7),
             ),
-            _buildKpiCard(
-              context,
-              'Giá Trị Tồn Kho',
-              ctrl.isOwner ? AppFormatters.formatCompact(ctrl.totalInventoryCostValue) : 'Ẩn (Nhân viên)',
-              Icons.account_balance_wallet_outlined,
-              isDark ? Colors.lightBlueAccent : Colors.blue.shade800,
+            ModernKpiCard(
+              label: 'Giá trị tồn kho',
+              value: ctrl.isOwner
+                  ? AppFormatters.formatCompact(ctrl.totalInventoryCostValue)
+                  : 'Ẩn',
+              subtitle: ctrl.isOwner ? 'Tính theo giá vốn' : 'Chỉ hiển thị với Chủ hộ',
+              icon: Icons.account_balance_wallet_rounded,
+              accentColor: semantic.info,
+              accentBg: semantic.infoBg,
             ),
-            _buildKpiCard(
-              context,
-              'Cảnh Báo (< 10)',
-              '${lowProducts.length} SP',
-              Icons.warning_amber_rounded,
-              lowProducts.isNotEmpty ? Colors.deepOrange : Colors.green,
+            ModernKpiCard(
+              label: 'Cảnh báo (< 10)',
+              value: '${lowProducts.length} SP',
+              subtitle: lowProducts.isNotEmpty ? 'Cần nhập thêm' : 'Tồn kho ổn định',
+              icon: Icons.warning_amber_rounded,
+              accentColor: lowProducts.isNotEmpty ? semantic.warning : semantic.success,
+              accentBg: lowProducts.isNotEmpty ? semantic.warningBg : semantic.successBg,
+              onTap: () => setState(() => _stockFilter = 'LOW_10'),
             ),
-            _buildKpiCard(
-              context,
-              'Đã Hết Hàng (= 0)',
-              '${ctrl.outOfStockCount} SP',
-              Icons.error_outline,
-              ctrl.outOfStockCount > 0 ? Colors.red : Colors.green,
+            ModernKpiCard(
+              label: 'Đã hết hàng (= 0)',
+              value: '${ctrl.outOfStockCount} SP',
+              subtitle: ctrl.outOfStockCount > 0 ? 'Cần bổ sung ngay' : 'Không có hàng hết',
+              icon: Icons.error_outline_rounded,
+              accentColor: ctrl.outOfStockCount > 0 ? semantic.danger : semantic.success,
+              accentBg: ctrl.outOfStockCount > 0 ? semantic.dangerBg : semantic.successBg,
+              onTap: () => setState(() => _stockFilter = 'OUT'),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
 
         // Thanh tìm kiếm & bộ lọc trạng thái tồn kho
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: cardPad,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  height: 42,
+                  height: AppLayout.inputHeight,
                   child: TextField(
                     controller: _searchCtrl,
                     decoration: InputDecoration(
@@ -775,40 +807,6 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _buildKpiCard(BuildContext context, String label, String value, IconData icon, Color color) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF152238) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: color),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
     );
   }
 }

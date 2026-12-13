@@ -55,7 +55,10 @@ class BusinessController extends ChangeNotifier {
 
   int? _serverFundBalance;
   bool isRefreshing = false;
+  bool _isLoggingOut = false;
   String? sessionNotice;
+  String? lastLoginIdentifier;
+  bool rememberMePreference = true;
 
   // UI & Filter State
   String treeMode = 'category'; // 'category' or 'supplier'
@@ -77,7 +80,6 @@ class BusinessController extends ChangeNotifier {
   String userRegion = 'SOUTH'; // NORTH, CENTRAL, SOUTH, HIGHLANDS
   String userProvince = 'TP. Hồ Chí Minh';
   bool locationPermissionGranted = false;
-  bool hasPromptedLocation = false;
   bool isDetectingLocation = false;
   bool isLoadingMarketPrices = false;
   String? locationErrorMessage;
@@ -88,7 +90,7 @@ class BusinessController extends ChangeNotifier {
   bool isInitialized = false;
 
   void _handleUnauthorized() {
-    if (currentUser != null) {
+    if (currentUser != null && !_isLoggingOut) {
       sessionNotice = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
       logout();
     }
@@ -99,42 +101,75 @@ class BusinessController extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    var shouldSyncInBackground = false;
     try {
       final savedTheme = await _tokenStorage.getThemeMode();
+      final cachedStore = await _tokenStorage.getStoreConfig();
+      if (cachedStore != null) {
+        storeConfig = cachedStore;
+      }
       if (savedTheme != null && savedTheme.isNotEmpty) {
         storeConfig = storeConfig.copyWith(themeMode: savedTheme);
       }
+
       final savedFontScale = await _tokenStorage.getFontScale();
       if (savedFontScale != null && savedFontScale >= 0.9 && savedFontScale <= 1.5) {
         fontScale = savedFontScale;
       }
 
+      lastLoginIdentifier = await _tokenStorage.getLastIdentifier();
+      rememberMePreference = await _tokenStorage.getRememberMe();
+
       String? token = await _tokenStorage.getToken();
-      if ((token == null || token.isEmpty) && !kIsWeb) {
-        try {
-          token = await _db.getAuthToken();
-        } catch (_) {}
+      UserModel? cachedUser = await _tokenStorage.getUser();
+
+      if (!kIsWeb) {
+        if (token == null || token.isEmpty) {
+          try {
+            token = await _db.getAuthToken();
+          } catch (_) {}
+        }
+        if (cachedUser == null) {
+          try {
+            cachedUser = await _db.getActiveSessionUser();
+          } catch (_) {}
+        }
       }
 
       if (token != null && token.isNotEmpty) {
         apiClient.setAccessToken(token);
-        try {
-          currentUser = await authApi.getProfile();
-          await refreshData();
-        } on ApiException catch (e) {
-          if (e.statusCode == 401) {
-            await _clearPersistedSession();
-            apiClient.setAccessToken(null);
-            currentUser = null;
-          } else if (!kIsWeb) {
-            await _loadLocalFallbackCache();
-          }
-        } catch (_) {
+        if (cachedUser != null) {
+          // Mở app tức thì bằng phiên đã lưu, sau đó âm thầm đồng bộ với máy chủ
+          currentUser = cachedUser;
+          await _tokenStorage.saveToken(token);
+          await _tokenStorage.saveUser(cachedUser);
           if (!kIsWeb) {
             await _loadLocalFallbackCache();
           }
+          shouldSyncInBackground = true;
+        } else {
+          // Người dùng nâng cấp từ bản cũ (chỉ có token, chưa có hồ sơ cache)
+          try {
+            final profile = await authApi.getProfile();
+            currentUser = profile;
+            await _tokenStorage.saveUser(profile);
+            await refreshData();
+          } on ApiException catch (e) {
+            if (e.statusCode == 401) {
+              await _clearPersistedSession();
+              apiClient.setAccessToken(null);
+              currentUser = null;
+            } else if (!kIsWeb) {
+              await _loadLocalFallbackCache();
+            }
+          } catch (_) {
+            if (!kIsWeb) {
+              await _loadLocalFallbackCache();
+            }
+          }
         }
-      } else if (!kIsWeb) {
+      } else if (!kIsWeb && cachedUser != null) {
+        // Phiên ngoại tuyến trên thiết bị khi chưa có token cloud
         await _loadLocalFallbackCache();
       }
 
@@ -153,6 +188,28 @@ class BusinessController extends ChangeNotifier {
       isInitialized = true;
       notifyListeners();
     }
+
+    if (shouldSyncInBackground && isAuthenticated) {
+      _verifyAndSyncSessionInBackground();
+    }
+  }
+
+  Future<void> _verifyAndSyncSessionInBackground() async {
+    try {
+      final profile = await authApi.getProfile();
+      if (!isAuthenticated) return;
+      currentUser = profile;
+      await _tokenStorage.saveUser(profile);
+      await refreshData();
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 && isAuthenticated && !_isLoggingOut) {
+        sessionNotice = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+        await logout();
+      }
+      // Lỗi mạng / server cold-start (408, 502, 503, 0): giữ nguyên phiên đăng nhập!
+    } catch (_) {
+      // Giữ nguyên phiên đã lưu khi thiết bị đang ngoại tuyến hoặc mạng chập chờn
+    }
   }
 
   Future<void> _loadLocalFallbackCache() async {
@@ -166,12 +223,15 @@ class BusinessController extends ChangeNotifier {
       households = await _db.loadHouseholds();
       orders = await _db.loadOrders();
       cashTransactions = await _db.loadCashTransactions();
-      storeConfig = await _db.loadStoreConfig();
+      final localStore = await _db.loadStoreConfig();
+      storeConfig = localStore.copyWith(themeMode: storeConfig.themeMode);
     } catch (_) {}
   }
 
   Future<void> _clearPersistedSession() async {
     await _tokenStorage.clearToken();
+    await _tokenStorage.clearUser();
+    await _tokenStorage.clearStoreConfig();
     if (!kIsWeb) {
       try {
         await _db.clearAuthSession();
@@ -215,6 +275,11 @@ class BusinessController extends ChangeNotifier {
         apiClient.setAccessToken(token);
         await _tokenStorage.saveToken(token);
       }
+      await _tokenStorage.saveUser(registeredUser);
+      await _tokenStorage.saveLastIdentifier(phone.trim());
+      await _tokenStorage.saveRememberMe(true);
+      lastLoginIdentifier = phone.trim();
+      rememberMePreference = true;
 
       if (!kIsWeb) {
         try {
@@ -267,10 +332,16 @@ class BusinessController extends ChangeNotifier {
         apiClient.setAccessToken(token);
         if (rememberMe) {
           await _tokenStorage.saveToken(token);
+          await _tokenStorage.saveUser(loggedInUser);
         } else {
           await _tokenStorage.clearToken();
+          await _tokenStorage.clearUser();
         }
       }
+      await _tokenStorage.saveLastIdentifier(identifier.trim());
+      await _tokenStorage.saveRememberMe(rememberMe);
+      lastLoginIdentifier = identifier.trim();
+      rememberMePreference = rememberMe;
 
       if (!kIsWeb) {
         try {
@@ -298,39 +369,45 @@ class BusinessController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await _clearPersistedSession();
-    if (!kIsWeb) {
-      try {
-        await _db.clearAllData();
-      } catch (_) {}
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    try {
+      await _clearPersistedSession();
+      if (!kIsWeb) {
+        try {
+          await _db.clearAllData();
+        } catch (_) {}
+      }
+      apiClient.setAccessToken(null);
+      currentUser = null;
+
+      // Xóa sạch toàn bộ dữ liệu nghiệp vụ trong RAM để tránh rò rỉ giữa các tài khoản
+      categories = [];
+      suppliers = [];
+      products = [];
+      households = [];
+      orders = [];
+      cashTransactions = [];
+      posCart = [];
+      staffAccounts = [];
+      _serverFundBalance = null;
+
+      selectedCategoryId = null;
+      selectedSupplierId = null;
+      selectedHouseholdId = null;
+      posCategoryFilter = null;
+      expandedNodeKeys.clear();
+      storeConfig = StoreConfig(themeMode: storeConfig.themeMode);
+
+      _recoveryOtp = null;
+      _recoveryIdentifier = null;
+      _recoveryChannel = null;
+      _recoveryOtpExpiry = null;
+      _verifiedOtpCode = null;
+      notifyListeners();
+    } finally {
+      _isLoggingOut = false;
     }
-    apiClient.setAccessToken(null);
-    currentUser = null;
-
-    // Xóa sạch toàn bộ dữ liệu nghiệp vụ trong RAM để tránh rò rỉ giữa các tài khoản
-    categories = [];
-    suppliers = [];
-    products = [];
-    households = [];
-    orders = [];
-    cashTransactions = [];
-    posCart = [];
-    staffAccounts = [];
-    _serverFundBalance = null;
-
-    selectedCategoryId = null;
-    selectedSupplierId = null;
-    selectedHouseholdId = null;
-    posCategoryFilter = null;
-    expandedNodeKeys.clear();
-    storeConfig = StoreConfig(themeMode: storeConfig.themeMode);
-
-    _recoveryOtp = null;
-    _recoveryIdentifier = null;
-    _recoveryChannel = null;
-    _recoveryOtpExpiry = null;
-    _verifiedOtpCode = null;
-    notifyListeners();
   }
 
   Future<Map<String, dynamic>> requestPasswordRecovery({
@@ -575,7 +652,6 @@ class BusinessController extends ChangeNotifier {
 
   Future<void> detectLocationAndLoadMarketPrices({bool requestPermission = true}) async {
     isDetectingLocation = true;
-    hasPromptedLocation = true;
     locationErrorMessage = null;
     notifyListeners();
 
@@ -1464,7 +1540,9 @@ class BusinessController extends ChangeNotifier {
           }
         }).catchError((_) {}),
         settingsApi.getSettings().then((v) {
-          storeConfig = v;
+          final merged = v.copyWith(themeMode: storeConfig.themeMode);
+          storeConfig = merged;
+          _tokenStorage.saveStoreConfig(merged);
         }).catchError((_) {}),
       ]);
 

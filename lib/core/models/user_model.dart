@@ -60,6 +60,8 @@ class UserModel {
       'password_hash': passwordHash,
       'store_name': storeName,
       'recovery_channel': recoveryChannel,
+      'role': role,
+      if (ownerId != null) 'owner_id': ownerId,
       'created_at': createdAt,
     };
   }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../core/controllers/business_controller.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/csv_exporter.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/widgets/modern_ui.dart';
 import 'dialogs/manual_cash_dialog.dart';
 import 'dialogs/order_receipt_dialog.dart';
 
@@ -98,7 +100,6 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final width = MediaQuery.sizeOf(context).width;
     final anchor = ctrl.reportAnchorDate;
     final gran = ctrl.reportGranularity;
 
@@ -132,13 +133,152 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
         .where((o) => !rootIds.contains(o.categoryRootId))
         .fold<int>(0, (s, o) => s + o.totalAmount);
 
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        // Granularity & Period Navigation Bar
-        Card(
+    final semantic = context.appColors;
+    final colors = Theme.of(context).colorScheme;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final pagePad = AppLayout.pagePadding(width);
+        final cardPad = AppLayout.cardPadding(width);
+        final gap = AppLayout.gap(width);
+
+        final ordersCard = Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: cardPad,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🧾 Lịch Sử Hóa Đơn Trong Kỳ (${filteredAllOrders.length} đơn)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const Divider(),
+                if (filteredAllOrders.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: ModernEmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'Chưa có hóa đơn trong kỳ',
+                      message: 'Các đơn bán hàng và phiếu nhập kho trong kỳ này sẽ hiển thị tại đây.',
+                    ),
+                  )
+                else
+                  ...filteredAllOrders.map((o) {
+                    final isSale = o.orderType == 'SALE';
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      onTap: () => showOrderReceiptDialog(context, ctrl, o),
+                      leading: CircleAvatar(
+                        backgroundColor: isSale
+                            ? (isDark ? Colors.teal.shade900 : Colors.teal.shade100)
+                            : (isDark ? Colors.indigo.shade900 : Colors.indigo.shade100),
+                        child: Icon(
+                          isSale ? Icons.receipt_long : Icons.move_to_inbox,
+                          size: 18,
+                          color: isSale
+                              ? (isDark ? Colors.tealAccent : Colors.teal.shade800)
+                              : (isDark ? Colors.indigoAccent : Colors.indigo.shade800),
+                        ),
+                      ),
+                      title: Text(
+                        '${isSale ? "Đơn bán" : "Phiếu nhập"} #${o.id} • ${AppFormatters.formatVnd(o.totalAmount)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                      subtitle: Text(
+                        '${o.dateStr} • ${o.description}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            o.debtAmount > 0 ? 'Nợ: ${AppFormatters.formatCompact(o.debtAmount)}' : 'Đã thu đủ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: o.debtAmount > 0 ? Colors.deepOrange : Colors.green,
+                            ),
+                          ),
+                          const Text('Xem / Zalo ›', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        );
+
+        final cashflowCard = Card(
+          child: Padding(
+            padding: cardPad,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '📒 Sổ Quỹ Dòng Tiền Ra / Vào Chi Tiết (${filteredCash.length} phiếu)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const Divider(),
+                if (filteredCash.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: ModernEmptyState(
+                      icon: Icons.account_balance_wallet_outlined,
+                      title: 'Chưa có giao dịch thu chi',
+                      message: 'Bấm "+ Thu/Chi" ở trên để ghi nhận các khoản chi phí hoặc thu nhập khác.',
+                    ),
+                  )
+                else
+                  ...filteredCash.map((tx) {
+                    final isIn = tx.flow == 'IN';
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(
+                        backgroundColor: isIn
+                            ? (isDark ? Colors.green.shade900 : Colors.green.shade100)
+                            : (isDark ? Colors.red.shade900 : Colors.red.shade100),
+                        child: Text(
+                          isIn ? '+' : '-',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isIn
+                                ? (isDark ? Colors.green.shade200 : Colors.green.shade800)
+                                : (isDark ? Colors.red.shade200 : Colors.red.shade800),
+                          ),
+                        ),
+                      ),
+                      title: Text(tx.note, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      subtitle: Text('${tx.dateStr} • ${tx.method == "BANK" ? "Chuyển khoản" : "Tiền mặt"}'),
+                      trailing: Text(
+                        '${isIn ? "+" : "-"}${AppFormatters.formatVnd(tx.amount)}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isIn
+                              ? (isDark ? Colors.green.shade300 : Colors.green.shade700)
+                              : (isDark ? Colors.red.shade300 : Colors.red.shade700),
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        );
+
+        return ListView(
+          padding: pagePad,
+          children: [
+            // Granularity & Period Navigation Bar
+            Card(
+              child: Padding(
+                padding: cardPad,
             child: Column(
               children: [
                 Wrap(
@@ -158,8 +298,10 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                       selected: {ctrl.reportGranularity},
                       onSelectionChanged: (v) => ctrl.setReportGranularity(v.first),
                     ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -167,14 +309,12 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                           icon: const Icon(Icons.add, size: 16),
                           label: const Text('Phiếu Thu'),
                         ),
-                        const SizedBox(width: 6),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
                           onPressed: () => showManualCashModal(context, ctrl, 'OUT'),
                           icon: const Icon(Icons.remove, size: 16),
                           label: const Text('Phiếu Chi'),
                         ),
-                        const SizedBox(width: 6),
                         PopupMenuButton<String>(
                           tooltip: 'Xuất file Excel / CSV',
                           onSelected: (type) async {
@@ -259,67 +399,75 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
 
-        // 6 KPI Cards (Responsive 2 cols mobile / 3 cols wide)
-        GridView.count(
-          crossAxisCount: width >= 840 ? 3 : 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          childAspectRatio: width >= 840 ? 2.1 : 1.55,
+        ResponsiveKpiGrid(
+          maxColumns: 3,
+          minItemWidth: 175,
+          spacing: gap,
           children: [
-            _buildKpiBox(
-              context,
-              '1. Doanh Thu Bán Hàng',
-              '${AppFormatters.formatVnd(totalRev)}\n(${filteredSaleOrders.length} đơn)',
-              isDark ? Colors.teal.shade300 : Colors.teal.shade900,
+            ModernKpiCard(
+              label: 'Doanh thu bán hàng',
+              value: AppFormatters.formatVnd(totalRev),
+              subtitle: '${filteredSaleOrders.length} đơn bán',
+              icon: Icons.trending_up_rounded,
+              accentColor: colors.primary,
+              accentBg: colors.primaryContainer.withValues(alpha: 0.7),
             ),
-            _buildKpiBox(
-              context,
-              '2. Lãi Gộp (DT - Giá vốn)',
-              ctrl.isOwner
-                  ? '${AppFormatters.formatVnd(grossProfit)}\n(Vốn: ${AppFormatters.formatVnd(totalCogs)})'
+            ModernKpiCard(
+              label: 'Lãi gộp',
+              value: ctrl.isOwner ? AppFormatters.formatVnd(grossProfit) : 'Ẩn',
+              subtitle: ctrl.isOwner
+                  ? 'Vốn: ${AppFormatters.formatVnd(totalCogs)}'
                   : 'Chỉ hiển thị với Chủ hộ',
-              isDark ? Colors.green.shade300 : Colors.green.shade700,
+              icon: Icons.savings_rounded,
+              accentColor: semantic.success,
+              accentBg: semantic.successBg,
             ),
-            _buildKpiBox(
-              context,
-              '3. Lãi Ròng Ước Tính',
-              ctrl.isOwner
-                  ? '${AppFormatters.formatVnd(netProfit)}\n(Chi phí: ${AppFormatters.formatVnd(operatingExpense)})'
+            ModernKpiCard(
+              label: 'Lãi ròng ước tính',
+              value: ctrl.isOwner ? AppFormatters.formatVnd(netProfit) : 'Ẩn',
+              subtitle: ctrl.isOwner
+                  ? 'Chi phí: ${AppFormatters.formatVnd(operatingExpense)}'
                   : 'Chỉ hiển thị với Chủ hộ',
-              netProfit >= 0
-                  ? (isDark ? Colors.lightGreenAccent : Colors.green.shade800)
-                  : (isDark ? Colors.redAccent : Colors.red.shade700),
+              icon: netProfit >= 0
+                  ? Icons.auto_graph_rounded
+                  : Icons.warning_amber_rounded,
+              accentColor: netProfit >= 0 ? semantic.success : semantic.danger,
+              accentBg: netProfit >= 0 ? semantic.successBg : semantic.dangerBg,
             ),
-            _buildKpiBox(
-              context,
-              '4. Dòng Tiền VÀO',
-              AppFormatters.formatVnd(cashIn),
-              isDark ? Colors.blue.shade300 : Colors.blue.shade700,
+            ModernKpiCard(
+              label: 'Tiền vào',
+              value: AppFormatters.formatVnd(cashIn),
+              subtitle: 'Tổng thu trong kỳ',
+              icon: Icons.south_west_rounded,
+              accentColor: semantic.info,
+              accentBg: semantic.infoBg,
             ),
-            _buildKpiBox(
-              context,
-              '5. Dòng Tiền RA',
-              '${AppFormatters.formatVnd(cashOut)}\n(Thuần: ${AppFormatters.formatVnd(netCash)})',
-              isDark ? Colors.red.shade300 : Colors.red.shade700,
+            ModernKpiCard(
+              label: 'Tiền ra',
+              value: AppFormatters.formatVnd(cashOut),
+              subtitle: 'Thuần: ${AppFormatters.formatVnd(netCash)}',
+              icon: Icons.north_east_rounded,
+              accentColor: semantic.danger,
+              accentBg: semantic.dangerBg,
             ),
-            _buildKpiBox(
-              context,
-              '6. Tồn Quỹ Hiện Tại',
-              AppFormatters.formatVnd(ctrl.totalCashBalance),
-              isDark ? Colors.amberAccent : Colors.amber.shade900,
+            ModernKpiCard(
+              label: 'Số dư quỹ hiện tại',
+              value: AppFormatters.formatVnd(ctrl.totalCashBalance),
+              subtitle: 'Quỹ tiền mặt & ngân hàng',
+              icon: Icons.account_balance_wallet_rounded,
+              accentColor: semantic.warning,
+              accentBg: semantic.warningBg,
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
 
         // Dynamic Category Revenue Breakdown
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: cardPad,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -349,132 +497,18 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+        SizedBox(height: gap),
 
-        // Lịch Sử Hóa Đơn Bán & Nhập Hàng (Hỗ trợ gửi Zalo VietQR & Hủy/Hoàn đơn)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '🧾 Lịch Sử Hóa Đơn Trong Kỳ (${filteredAllOrders.length} đơn)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const Divider(),
-                if (filteredAllOrders.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: Text('Chưa có hóa đơn bán/nhập nào trong kỳ này.')),
-                  )
-                else
-                  ...filteredAllOrders.map((o) {
-                    final isSale = o.orderType == 'SALE';
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      onTap: () => showOrderReceiptDialog(context, ctrl, o),
-                      leading: CircleAvatar(
-                        backgroundColor: isSale
-                            ? (isDark ? Colors.teal.shade900 : Colors.teal.shade100)
-                            : (isDark ? Colors.indigo.shade900 : Colors.indigo.shade100),
-                        child: Icon(
-                          isSale ? Icons.receipt_long : Icons.move_to_inbox,
-                          size: 18,
-                          color: isSale
-                              ? (isDark ? Colors.tealAccent : Colors.teal.shade800)
-                              : (isDark ? Colors.indigoAccent : Colors.indigo.shade800),
-                        ),
-                      ),
-                      title: Text(
-                        '${isSale ? "Đơn bán" : "Phiếu nhập"} #${o.id} • ${AppFormatters.formatVnd(o.totalAmount)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                      ),
-                      subtitle: Text(
-                        '${o.dateStr} • ${o.description}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            o.debtAmount > 0 ? 'Nợ: ${AppFormatters.formatCompact(o.debtAmount)}' : 'Đã thu đủ',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: o.debtAmount > 0 ? Colors.deepOrange : Colors.green,
-                            ),
-                          ),
-                          const Text('Xem / Zalo ›', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                        ],
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
+        ResponsiveTwoPane(
+          left: ordersCard,
+          right: cashflowCard,
+          leftFlex: 1,
+          rightFlex: 1,
+          gap: gap,
         ),
-        const SizedBox(height: 12),
-
-        // Cashflow Ledger
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '📒 Sổ Quỹ Dòng Tiền Ra / Vào Chi Tiết (${filteredCash.length} phiếu)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                const Divider(),
-                if (filteredCash.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: Text('Chưa có giao dịch dòng tiền nào trong kỳ này.')),
-                  )
-                else
-                  ...filteredCash.map((tx) {
-                    final isIn = tx.flow == 'IN';
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: isIn
-                            ? (isDark ? Colors.green.shade900 : Colors.green.shade100)
-                            : (isDark ? Colors.red.shade900 : Colors.red.shade100),
-                        child: Text(
-                          isIn ? '+' : '-',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: isIn
-                                ? (isDark ? Colors.green.shade200 : Colors.green.shade800)
-                                : (isDark ? Colors.red.shade200 : Colors.red.shade800),
-                          ),
-                        ),
-                      ),
-                      title: Text(tx.note, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      subtitle: Text('${tx.dateStr} • ${tx.method == "BANK" ? "Chuyển khoản" : "Tiền mặt"}'),
-                      trailing: Text(
-                        '${isIn ? "+" : "-"}${AppFormatters.formatVnd(tx.amount)}',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: isIn
-                              ? (isDark ? Colors.green.shade300 : Colors.green.shade700)
-                              : (isDark ? Colors.red.shade300 : Colors.red.shade700),
-                        ),
-                      ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -505,37 +539,6 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
             value: pct.clamp(0.0, 1.0),
             minHeight: 8,
             borderRadius: BorderRadius.circular(4),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildKpiBox(BuildContext context, String title, String value, Color color) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF152238) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? const Color(0xFF1E293B) : Colors.grey.shade300),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: isDark ? Colors.white70 : Colors.black54),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: color),
           ),
         ],
       ),
