@@ -3,7 +3,6 @@ class UserModel {
   final String fullName;
   final String phone;
   final String email;
-  final String passwordHash;
   final String storeName;
   final String recoveryChannel; // 'sms', 'email', 'whatsapp', 'facebook'
   final String role; // 'OWNER' or 'STAFF'
@@ -15,7 +14,6 @@ class UserModel {
     required this.fullName,
     required this.phone,
     required this.email,
-    required this.passwordHash,
     required this.storeName,
     this.recoveryChannel = 'sms',
     this.role = 'OWNER',
@@ -23,14 +21,13 @@ class UserModel {
     required this.createdAt,
   });
 
-  bool get isOwner => role.toUpperCase() != 'STAFF';
+  bool get isOwner => role.toUpperCase() == 'OWNER';
 
   UserModel copyWith({
     int? id,
     String? fullName,
     String? phone,
     String? email,
-    String? passwordHash,
     String? storeName,
     String? recoveryChannel,
     String? role,
@@ -42,7 +39,6 @@ class UserModel {
       fullName: fullName ?? this.fullName,
       phone: phone ?? this.phone,
       email: email ?? this.email,
-      passwordHash: passwordHash ?? this.passwordHash,
       storeName: storeName ?? this.storeName,
       recoveryChannel: recoveryChannel ?? this.recoveryChannel,
       role: role ?? this.role,
@@ -51,13 +47,28 @@ class UserModel {
     );
   }
 
+  /// Dữ liệu hồ sơ trả về từ API (camelCase)
+  factory UserModel.fromApi(Map<String, dynamic> m, {String fallbackStoreName = ''}) {
+    return UserModel(
+      id: (m['id'] as num?)?.toInt() ?? 0,
+      fullName: m['fullName'] as String? ?? '',
+      phone: m['phone'] as String? ?? '',
+      email: m['email'] as String? ?? '',
+      storeName: m['storeName'] as String? ?? fallbackStoreName,
+      recoveryChannel: m['recoveryChannel'] as String? ?? 'sms',
+      role: m['role'] as String? ?? 'OWNER',
+      ownerId: (m['ownerId'] as num?)?.toInt(),
+      createdAt: m['createdAt']?.toString() ?? '',
+    );
+  }
+
+  /// Bộ nhớ đệm phiên trên thiết bị (snake_case)
   Map<String, dynamic> toMap() {
     return {
       if (id > 0) 'id': id,
       'full_name': fullName,
       'phone': phone,
       'email': email,
-      'password_hash': passwordHash,
       'store_name': storeName,
       'recovery_channel': recoveryChannel,
       'role': role,
@@ -72,7 +83,6 @@ class UserModel {
       fullName: map['full_name'] as String? ?? '',
       phone: map['phone'] as String? ?? '',
       email: map['email'] as String? ?? '',
-      passwordHash: map['password_hash'] as String? ?? '',
       storeName: map['store_name'] as String? ?? '',
       recoveryChannel: map['recovery_channel'] as String? ?? 'sms',
       role: map['role'] as String? ?? 'OWNER',

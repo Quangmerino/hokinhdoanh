@@ -10,29 +10,27 @@ class CatalogApiService {
 
   // ==================== CATEGORIES ====================
 
-  /// Lấy danh sách danh mục từ backend
-  Future<List<CategoryNode>> getCategories({bool asTree = false}) async {
-    final response = await apiClient.get(
-      ApiConstants.categories,
-      queryParams: asTree ? {'tree': 'true'} : null,
+  CategoryNode _mapCategory(Map<String, dynamic> map, {String? name, String? icon}) {
+    return CategoryNode(
+      id: (map['id'] as num).toInt(),
+      parentId: (map['parentId'] as num?)?.toInt(),
+      name: map['name'] as String? ?? (name ?? ''),
+      icon: map['icon'] as String? ?? (icon ?? '📦'),
+      materializedPath: map['materializedPath'] as String? ?? '/',
     );
+  }
 
+  Future<List<CategoryNode>> getCategories() async {
+    final response = await apiClient.get(ApiConstants.categories);
     if (response is List) {
-      return response.map((item) {
-        final map = item as Map<String, dynamic>;
-        return CategoryNode(
-          id: map['id'] as int,
-          parentId: map['parentId'] as int?,
-          name: map['name'] as String? ?? '',
-          icon: map['icon'] as String? ?? '📦',
-          materializedPath: map['materializedPath'] as String? ?? '/',
-        );
-      }).toList();
+      return response
+          .whereType<Map>()
+          .map((m) => _mapCategory(Map<String, dynamic>.from(m)))
+          .toList();
     }
     return [];
   }
 
-  /// Tạo danh mục mới
   Future<CategoryNode> createCategory({
     required String name,
     String icon = '📦',
@@ -40,26 +38,13 @@ class CatalogApiService {
   }) async {
     final response = await apiClient.post(
       ApiConstants.categories,
-      body: {
-        'name': name.trim(),
-        'icon': icon.trim(),
-        'parentId': parentId,
-      },
+      body: {'name': name.trim(), 'icon': icon.trim(), 'parentId': parentId},
     );
-
     final map = response as Map<String, dynamic>;
     final catMap = (map['category'] as Map<String, dynamic>?) ?? map;
-
-    return CategoryNode(
-      id: catMap['id'] as int,
-      parentId: catMap['parentId'] as int?,
-      name: catMap['name'] as String? ?? name,
-      icon: catMap['icon'] as String? ?? icon,
-      materializedPath: catMap['materializedPath'] as String? ?? '/',
-    );
+    return _mapCategory(catMap, name: name, icon: icon);
   }
 
-  /// Cập nhật danh mục
   Future<CategoryNode> updateCategory(
     int id, {
     String? name,
@@ -72,58 +57,30 @@ class CatalogApiService {
     if (icon != null) body['icon'] = icon.trim();
     if (includeParentId || parentId != null) body['parentId'] = parentId;
 
-    final response = await apiClient.patch(
-      '${ApiConstants.categories}/$id',
-      body: body,
-    );
-
+    final response = await apiClient.patch('${ApiConstants.categories}/$id', body: body);
     final map = response as Map<String, dynamic>;
-    return CategoryNode(
-      id: map['id'] as int,
-      parentId: map['parentId'] as int?,
-      name: map['name'] as String? ?? (name ?? ''),
-      icon: map['icon'] as String? ?? (icon ?? '📦'),
-      materializedPath: map['materializedPath'] as String? ?? '/',
-    );
+    final catMap = (map['category'] as Map<String, dynamic>?) ?? map;
+    return _mapCategory(catMap, name: name, icon: icon);
   }
 
-  /// Xóa danh mục
   Future<void> deleteCategory(int id) async {
     await apiClient.delete('${ApiConstants.categories}/$id');
   }
 
   // ==================== SUPPLIERS ====================
 
-  /// Lấy danh sách nhà cung cấp
-  Future<List<SupplierModel>> getSuppliers({String? search, int? categoryId}) async {
-    final query = <String, dynamic>{};
-    if (search != null && search.isNotEmpty) query['search'] = search;
-    if (categoryId != null) query['categoryId'] = categoryId;
-
-    final response = await apiClient.get(
-      ApiConstants.suppliers,
-      queryParams: query.isNotEmpty ? query : null,
-    );
-
+  Future<List<SupplierModel>> getSuppliers() async {
+    final response = await apiClient.get(ApiConstants.suppliers);
     if (response is Map<String, dynamic> && response['suppliers'] is List) {
-      final list = response['suppliers'] as List;
-      return list.map((item) {
-        final map = item as Map<String, dynamic>;
-        final rawCatIds = map['categoryIds'] as List<dynamic>? ?? [];
-        return SupplierModel(
-          id: map['id'] as int,
-          name: map['name'] as String? ?? '',
-          phone: map['phone'] as String? ?? '',
-          address: map['address'] as String? ?? '',
-          payableDebt: (map['payableDebt'] as num?)?.toInt() ?? 0,
-          categoryIds: rawCatIds.map((e) => (e as num).toInt()).toList(),
-        );
-      }).toList();
+      return (response['suppliers'] as List)
+          .whereType<Map>()
+          .map((m) => SupplierModel.fromApi(Map<String, dynamic>.from(m)))
+          .toList();
     }
     return [];
   }
 
-  /// Tạo nhà cung cấp mới
+  /// Tạo NCC. [payableDebt] chỉ dùng làm nợ đầu kỳ (máy chủ ghi vào sổ cái NCC).
   Future<SupplierModel> createSupplier({
     required String name,
     String phone = '',
@@ -141,75 +98,54 @@ class CatalogApiService {
         'categoryIds': categoryIds,
       },
     );
-
     final map = response as Map<String, dynamic>;
-    final supMap = (map['supplier'] as Map<String, dynamic>?) ?? map;
-    final rawCatIds = supMap['categoryIds'] as List<dynamic>? ?? categoryIds;
-
-    return SupplierModel(
-      id: supMap['id'] as int,
-      name: supMap['name'] as String? ?? name,
-      phone: supMap['phone'] as String? ?? phone,
-      address: supMap['address'] as String? ?? address,
-      payableDebt: (supMap['payableDebt'] as num?)?.toInt() ?? payableDebt,
-      categoryIds: rawCatIds.map((e) => (e as num).toInt()).toList(),
-    );
+    return SupplierModel.fromApi((map['supplier'] as Map<String, dynamic>?) ?? map);
   }
 
-  /// Cập nhật thông tin nhà cung cấp
+  /// Cập nhật thông tin NCC. Công nợ chỉ thay đổi qua nhập hàng / trả nợ.
   Future<SupplierModel> updateSupplier(
     int id, {
     String? name,
     String? phone,
     String? address,
-    int? payableDebt,
     List<int>? categoryIds,
   }) async {
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name.trim();
     if (phone != null) body['phone'] = phone.trim();
     if (address != null) body['address'] = address.trim();
-    if (payableDebt != null) body['payableDebt'] = payableDebt;
     if (categoryIds != null) body['categoryIds'] = categoryIds;
 
-    final response = await apiClient.patch(
-      '${ApiConstants.suppliers}/$id',
-      body: body,
-    );
-
+    final response = await apiClient.patch('${ApiConstants.suppliers}/$id', body: body);
     final map = response as Map<String, dynamic>;
-    final supMap = (map['supplier'] as Map<String, dynamic>?) ?? map;
-    final rawCatIds = supMap['categoryIds'] as List<dynamic>? ?? [];
-
-    return SupplierModel(
-      id: supMap['id'] as int,
-      name: supMap['name'] as String? ?? '',
-      phone: supMap['phone'] as String? ?? '',
-      address: supMap['address'] as String? ?? '',
-      payableDebt: (supMap['payableDebt'] as num?)?.toInt() ?? 0,
-      categoryIds: rawCatIds.map((e) => (e as num).toInt()).toList(),
-    );
+    return SupplierModel.fromApi((map['supplier'] as Map<String, dynamic>?) ?? map);
   }
 
-  /// Thanh toán công nợ nhà cung cấp
   Future<Map<String, dynamic>> paySupplierDebt(
     int id, {
     required int amount,
     String? note,
-    String paymentMethod = 'BANK',
+    String paymentMethod = 'CASH',
   }) async {
     final response = await apiClient.post(
       '${ApiConstants.suppliers}/$id/pay-debt',
-      body: {
-        'amount': amount,
-        'note': note,
-        'paymentMethod': paymentMethod,
-      },
+      body: {'amount': amount, 'note': note, 'paymentMethod': paymentMethod},
     );
     return response as Map<String, dynamic>;
   }
 
-  /// Xóa nhà cung cấp
+  /// Sổ cái công nợ NCC (mới nhất trước)
+  Future<List<SupplierLedgerEntry>> getSupplierLedger(int id) async {
+    final response = await apiClient.get('${ApiConstants.suppliers}/$id/ledger');
+    if (response is Map<String, dynamic> && response['ledger'] is List) {
+      return (response['ledger'] as List)
+          .whereType<Map>()
+          .map((m) => SupplierLedgerEntry.fromApi(Map<String, dynamic>.from(m)))
+          .toList();
+    }
+    return [];
+  }
+
   Future<void> deleteSupplier(int id) async {
     await apiClient.delete('${ApiConstants.suppliers}/$id');
   }

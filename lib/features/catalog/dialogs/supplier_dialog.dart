@@ -162,30 +162,43 @@ class _SupplierDialogState extends State<_SupplierDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _debtCtrl,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    CurrencyInputFormatter(),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: 'Nợ phải trả NCC ban đầu',
-                    prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
-                    suffixText: 'VNĐ',
-                    suffixStyle: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.indigoAccent : Colors.indigo.shade700,
+                if (widget.editSupplier == null) ...[
+                  TextFormField(
+                    controller: _debtCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      CurrencyInputFormatter(),
+                    ],
+                    decoration: InputDecoration(
+                      labelText: 'Nợ phải trả NCC ban đầu',
+                      prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
+                      suffixText: 'VNĐ',
+                      suffixStyle: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.indigoAccent : Colors.indigo.shade700,
+                      ),
+                      helperText: 'Định dạng tự động (VD: 5.000.000 VNĐ)',
                     ),
-                    helperText: 'Định dạng tự động (VD: 5.000.000 VNĐ)',
+                    validator: (v) => Validators.nonNegativeCurrency(v, 'Số nợ không hợp lệ'),
                   ),
-                  validator: (v) => Validators.nonNegativeCurrency(v, 'Số nợ không hợp lệ'),
-                ),
-                const SizedBox(height: 8),
-                QuickAmountChips(
-                  amounts: const [0, 1000000, 5000000, 10000000],
-                  onSelectAmount: (amt) => setState(() => _debtCtrl.text = CurrencyInputFormatter.format(amt)),
-                ),
+                  const SizedBox(height: 8),
+                  QuickAmountChips(
+                    amounts: const [0, 1000000, 5000000, 10000000],
+                    onSelectAmount: (amt) => setState(() => _debtCtrl.text = CurrencyInputFormatter.format(amt)),
+                  ),
+                ] else
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Nợ phải trả NCC hiện tại (chỉ đọc)',
+                      prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                      helperText: 'Thay đổi công nợ qua Nhập kho hoặc nút Trả nợ NCC',
+                    ),
+                    child: Text(
+                      AppFormatters.formatVnd(widget.editSupplier!.payableDebt),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
                 const SizedBox(height: 14),
                 const Text(
                   'Thuộc các danh mục cung ứng:',

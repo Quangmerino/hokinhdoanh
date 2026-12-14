@@ -7,7 +7,6 @@ abstract final class AppLayout {
   static const double compactMax = 640;
   static const double expandedMin = 960;
 
-  static bool isCompact(double width) => width < compactMax;
   static bool isExpanded(double width) => width >= expandedMin;
 
   static EdgeInsets pagePadding(double width) {
@@ -424,4 +423,36 @@ class ModernEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Hộp thoại xác nhận thống nhất cho các thao tác nguy hiểm (xóa, hủy đơn...).
+Future<bool> confirmDanger(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = 'Xác nhận',
+  String cancelLabel = 'Quay lại',
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(cancelLabel),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(ctx).colorScheme.error,
+            foregroundColor: Theme.of(ctx).colorScheme.onError,
+          ),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return result == true;
 }

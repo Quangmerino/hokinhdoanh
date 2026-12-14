@@ -60,15 +60,13 @@ class _PaySupplierDebtDialogState extends State<_PaySupplierDebtDialog> {
     if (amount <= 0) return;
 
     setState(() => _isSaving = true);
-    final err = await widget.ctrl.addManualCashTransaction(
-      flow: 'OUT',
-      category: 'SUPPLIER_DEBT_PAY',
+    final err = await widget.ctrl.paySupplierDebt(
+      supplierId: widget.supplier.id,
       amount: amount,
       method: _method,
       note: _noteCtrl.text.trim().isEmpty
           ? 'Trả nợ tiền hàng cho ${widget.supplier.name}'
           : _noteCtrl.text.trim(),
-      supplierId: widget.supplier.id,
     );
     if (!mounted) return;
     setState(() => _isSaving = false);

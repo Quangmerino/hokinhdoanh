@@ -85,11 +85,6 @@ class AppFormatters {
     return '${_vndFormat.format(amount.round())}đ';
   }
 
-  /// Định dạng số chỉ có dấu chấm: 2.000.000
-  static String formatNumber(num amount) {
-    return _vndFormat.format(amount.round());
-  }
-
   /// Chuyển chuỗi định dạng (ví dụ '2.000.000' hoặc '2.000.000đ') về số nguyên
   static int parseVnd(String? text) {
     return CurrencyInputFormatter.parse(text);
@@ -109,15 +104,59 @@ class AppFormatters {
     return '$sign${abs.round()}đ';
   }
 
-  static String todayIsoDate() {
-    final now = DateTime.now();
-    return '${now.year.toString().padLeft(4, '0')}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
+  static String todayIsoDate() => toIsoDate(DateTime.now());
+
+  static String toIsoDate(DateTime d) {
+    return '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
   }
 
   static String currentTimeHm() {
     final now = DateTime.now();
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+  }
+
+  static const Map<String, String> _diacritics = {
+    'à': 'a', 'á': 'a', 'ạ': 'a', 'ả': 'a', 'ã': 'a',
+    'â': 'a', 'ầ': 'a', 'ấ': 'a', 'ậ': 'a', 'ẩ': 'a', 'ẫ': 'a',
+    'ă': 'a', 'ằ': 'a', 'ắ': 'a', 'ặ': 'a', 'ẳ': 'a', 'ẵ': 'a',
+    'è': 'e', 'é': 'e', 'ẹ': 'e', 'ẻ': 'e', 'ẽ': 'e',
+    'ê': 'e', 'ề': 'e', 'ế': 'e', 'ệ': 'e', 'ể': 'e', 'ễ': 'e',
+    'ì': 'i', 'í': 'i', 'ị': 'i', 'ỉ': 'i', 'ĩ': 'i',
+    'ò': 'o', 'ó': 'o', 'ọ': 'o', 'ỏ': 'o', 'õ': 'o',
+    'ô': 'o', 'ồ': 'o', 'ố': 'o', 'ộ': 'o', 'ổ': 'o', 'ỗ': 'o',
+    'ơ': 'o', 'ờ': 'o', 'ớ': 'o', 'ợ': 'o', 'ở': 'o', 'ỡ': 'o',
+    'ù': 'u', 'ú': 'u', 'ụ': 'u', 'ủ': 'u', 'ũ': 'u',
+    'ư': 'u', 'ừ': 'u', 'ứ': 'u', 'ự': 'u', 'ử': 'u', 'ữ': 'u',
+    'ỳ': 'y', 'ý': 'y', 'ỵ': 'y', 'ỷ': 'y', 'ỹ': 'y',
+    'đ': 'd',
+  };
+
+  /// Bỏ dấu tiếng Việt (giữ nguyên hoa/thường cho ký tự Latin).
+  static String stripDiacritics(String input) {
+    final buf = StringBuffer();
+    for (final rune in input.runes) {
+      final ch = String.fromCharCode(rune);
+      final lower = ch.toLowerCase();
+      final mapped = _diacritics[lower];
+      if (mapped == null) {
+        buf.write(ch);
+      } else {
+        buf.write(ch == lower ? mapped : mapped.toUpperCase());
+      }
+    }
+    return buf.toString();
+  }
+
+  /// Chuẩn hóa chuỗi tìm kiếm: chữ thường, không dấu, gọn khoảng trắng.
+  static String normalizeSearch(String input) =>
+      stripDiacritics(input).toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  /// Tìm kiếm không phân biệt dấu: "nuoc" khớp "Nước ngọt".
+  static bool matchesSearch(String text, String query) {
+    final q = normalizeSearch(query);
+    if (q.isEmpty) return true;
+    return normalizeSearch(text).contains(q);
   }
 }

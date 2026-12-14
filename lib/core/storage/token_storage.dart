@@ -49,9 +49,7 @@ class TokenStorage {
   Future<void> saveUser(UserModel user) async {
     final prefs = await _getPrefs();
     if (prefs == null) return;
-    // Không lưu passwordHash vào SharedPreferences
-    final safeUser = user.copyWith(passwordHash: '');
-    await prefs.setString(_cachedUserKey, jsonEncode(safeUser.toMap()));
+    await prefs.setString(_cachedUserKey, jsonEncode(user.toMap()));
   }
 
   Future<UserModel?> getUser() async {

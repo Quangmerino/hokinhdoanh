@@ -2,15 +2,28 @@ import '../models/order_record_model.dart';
 import 'api_client.dart';
 import 'api_constants.dart';
 
+class CheckoutResult {
+  final OrderRecordModel? order;
+  final bool duplicate;
+  final List<int> oversoldProductIds;
+
+  const CheckoutResult({
+    this.order,
+    this.duplicate = false,
+    this.oversoldProductIds = const [],
+  });
+}
+
 class OrderApiService {
   final ApiClient apiClient;
 
   OrderApiService({required this.apiClient});
 
-  /// Thanh toán đơn hàng POS (Bán lẻ hoặc Nhập hàng)
-  Future<Map<String, dynamic>> checkout({
+  /// Thanh toán đơn hàng POS. [clientUuid] là khóa chống ghi trùng khi gửi lại.
+  Future<CheckoutResult> checkout({
     required String orderType, // 'SALE' or 'PURCHASE'
     required List<Map<String, dynamic>> items,
+    required String clientUuid,
     int discount = 0,
     required int paidAmount,
     String paymentMethod = 'CASH',
@@ -26,6 +39,7 @@ class OrderApiService {
       body: {
         'orderType': orderType,
         'items': items,
+        'clientUuid': clientUuid,
         'discount': discount,
         'paidAmount': paidAmount,
         'paymentMethod': paymentMethod,
@@ -38,10 +52,21 @@ class OrderApiService {
       },
     );
 
-    return response as Map<String, dynamic>;
+    final map = response is Map<String, dynamic> ? response : <String, dynamic>{};
+    final orderMap = map['order'];
+    final oversold = (map['oversoldProductIds'] as List<dynamic>? ?? const [])
+        .map((e) => (e as num).toInt())
+        .toList();
+    return CheckoutResult(
+      order: orderMap is Map
+          ? OrderRecordModel.fromApi(Map<String, dynamic>.from(orderMap))
+          : null,
+      duplicate: map['duplicate'] == true,
+      oversoldProductIds: oversold,
+    );
   }
 
-  /// Lấy danh sách lịch sử đơn hàng
+  /// Lấy danh sách đơn hàng (máy chủ đã loại đơn đã hủy)
   Future<List<OrderRecordModel>> getOrders({
     String? orderType,
     String? startDate,
@@ -49,46 +74,23 @@ class OrderApiService {
     int page = 1,
     int limit = 50,
   }) async {
-    final query = <String, dynamic>{
-      'page': page,
-      'limit': limit,
-    };
+    final query = <String, dynamic>{'page': page, 'limit': limit};
     if (orderType != null && orderType.isNotEmpty) query['orderType'] = orderType;
     if (startDate != null && startDate.isNotEmpty) query['startDate'] = startDate;
     if (endDate != null && endDate.isNotEmpty) query['endDate'] = endDate;
 
-    final response = await apiClient.get(
-      ApiConstants.orders,
-      queryParams: query,
-    );
-
+    final response = await apiClient.get(ApiConstants.orders, queryParams: query);
     if (response is Map<String, dynamic> && response['orders'] is List) {
-      final list = response['orders'] as List;
-      return list.map((item) {
-        final map = item as Map<String, dynamic>;
-        return OrderRecordModel(
-          id: map['id'] as int,
-          dateStr: map['dateStr'] as String? ?? '',
-          orderType: map['orderType'] as String? ?? 'SALE',
-          categoryRootId: map['categoryRootId'] as int? ?? 0,
-          totalAmount: (map['totalAmount'] as num?)?.toInt() ?? 0,
-          cogs: (map['cogs'] as num?)?.toInt() ?? 0,
-          paidAmount: (map['paidAmount'] as num?)?.toInt() ?? 0,
-          debtAmount: (map['debtAmount'] as num?)?.toInt() ?? 0,
-          description: map['description'] as String? ?? '',
-        );
-      }).toList();
+      return (response['orders'] as List)
+          .whereType<Map>()
+          .map((m) => OrderRecordModel.fromApi(Map<String, dynamic>.from(m)))
+          .where((o) => !o.isCancelled)
+          .toList();
     }
     return [];
   }
 
-  /// Báo cáo tài chính doanh thu & giá vốn
-  Future<Map<String, dynamic>> getOrderSummary() async {
-    final response = await apiClient.get('${ApiConstants.orders}/summary');
-    return response as Map<String, dynamic>;
-  }
-
-  /// Hủy / Hoàn trả đơn hàng
+  /// Hủy đơn: máy chủ hoàn kho, công nợ, vỏ và tiền theo đúng phương thức gốc
   Future<void> cancelOrder(int id) async {
     await apiClient.post('${ApiConstants.orders}/$id/cancel');
   }

@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+﻿import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -51,10 +51,20 @@ abstract final class VietQrHelper {
     'timo': (bin: '963388', shortCode: 'TIMO', displayName: 'Timo'),
   };
 
+  /// Danh sách tên ngân hàng hỗ trợ VietQR (dùng cho ô chọn trong Cài đặt)
+  static List<String> get supportedBankNames {
+    final seen = <String>{};
+    final names = <String>[];
+    for (final b in _banks.values) {
+      if (seen.add(b.displayName)) names.add(b.displayName);
+    }
+    return names;
+  }
+
   static ({String bin, String shortCode, String displayName})? resolveBank(
     String bankName,
   ) {
-    final normalized = stripDiacritics(bankName)
+    final normalized = AppFormatters.stripDiacritics(bankName)
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]'), '');
     if (normalized.isEmpty) return null;
@@ -67,10 +77,16 @@ abstract final class VietQrHelper {
     if (_banks.containsKey(normalized)) {
       return _banks[normalized];
     }
-    for (final entry in _banks.entries) {
-      if (normalized.contains(entry.key)) {
-        return entry.value;
-      }
+    // Khớp tên hiển thị chuẩn (VD: "MB Bank", "Nam A Bank")
+    for (final b in _banks.values) {
+      final display = b.displayName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      if (display == normalized) return b;
+    }
+    // Khớp chuỗi con: ưu tiên khóa dài nhất để "Vietcombank" không bị nhận nhầm là "MB"
+    final keys = _banks.keys.where((k) => k.length >= 3).toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    for (final key in keys) {
+      if (normalized.contains(key)) return _banks[key];
     }
     return null;
   }
@@ -79,42 +95,37 @@ abstract final class VietQrHelper {
     return raw.trim().replaceAll(RegExp(r'[^0-9A-Za-z]'), '');
   }
 
-  /// Loại bỏ dấu tiếng Việt để tương thích 100% chuẩn NAPAS 247 & URL.
-  static String stripDiacritics(String input) {
-    const map = {
-      'à': 'a', 'á': 'a', 'ạ': 'a', 'ả': 'a', 'ã': 'a',
-      'â': 'a', 'ầ': 'a', 'ấ': 'a', 'ậ': 'a', 'ẩ': 'a', 'ẫ': 'a',
-      'ă': 'a', 'ằ': 'a', 'ắ': 'a', 'ặ': 'a', 'ẳ': 'a', 'ẵ': 'a',
-      'è': 'e', 'é': 'e', 'ẹ': 'e', 'ẻ': 'e', 'ẽ': 'e',
-      'ê': 'e', 'ề': 'e', 'ế': 'e', 'ệ': 'e', 'ể': 'e', 'ễ': 'e',
-      'ì': 'i', 'í': 'i', 'ị': 'i', 'ỉ': 'i', 'ĩ': 'i',
-      'ò': 'o', 'ó': 'o', 'ọ': 'o', 'ỏ': 'o', 'õ': 'o',
-      'ô': 'o', 'ồ': 'o', 'ố': 'o', 'ộ': 'o', 'ổ': 'o', 'ỗ': 'o',
-      'ơ': 'o', 'ờ': 'o', 'ớ': 'o', 'ợ': 'o', 'ở': 'o', 'ỡ': 'o',
-      'ù': 'u', 'ú': 'u', 'ụ': 'u', 'ủ': 'u', 'ũ': 'u',
-      'ư': 'u', 'ừ': 'u', 'ứ': 'u', 'ự': 'u', 'ử': 'u', 'ữ': 'u',
-      'ỳ': 'y', 'ý': 'y', 'ỵ': 'y', 'ỷ': 'y', 'ỹ': 'y',
-      'đ': 'd',
-      'À': 'A', 'Á': 'A', 'Ạ': 'A', 'Ả': 'A', 'Ã': 'A',
-      'Â': 'A', 'Ầ': 'A', 'Ấ': 'A', 'Ậ': 'A', 'Ẩ': 'A', 'Ẫ': 'A',
-      'Ă': 'A', 'Ằ': 'A', 'Ắ': 'A', 'Ặ': 'A', 'Ẳ': 'A', 'Ẵ': 'A',
-      'È': 'E', 'É': 'E', 'Ẹ': 'E', 'Ẻ': 'E', 'Ẽ': 'E',
-      'Ê': 'E', 'Ề': 'E', 'Ế': 'E', 'Ệ': 'E', 'Ể': 'E', 'Ễ': 'E',
-      'Ì': 'I', 'Í': 'I', 'Ị': 'I', 'Ỉ': 'I', 'Ĩ': 'I',
-      'Ò': 'O', 'Ó': 'O', 'Ọ': 'O', 'Ỏ': 'O', 'Õ': 'O',
-      'Ô': 'O', 'Ồ': 'O', 'Ố': 'O', 'Ộ': 'O', 'Ổ': 'O', 'Ỗ': 'O',
-      'Ơ': 'O', 'Ờ': 'O', 'Ớ': 'O', 'Ợ': 'O', 'Ở': 'O', 'Ỡ': 'O',
-      'Ù': 'U', 'Ú': 'U', 'Ụ': 'U', 'Ủ': 'U', 'Ũ': 'U',
-      'Ư': 'U', 'Ừ': 'U', 'Ứ': 'U', 'Ự': 'U', 'Ử': 'U', 'Ữ': 'U',
-      'Ỳ': 'Y', 'Ý': 'Y', 'Ỵ': 'Y', 'Ỷ': 'Y', 'Ỹ': 'Y',
-      'Đ': 'D',
-    };
-    final buf = StringBuffer();
-    for (var i = 0; i < input.length; i++) {
-      final ch = input[i];
-      buf.write(map[ch] ?? ch);
-    }
-    return buf.toString();
+  static String stripDiacritics(String input) => AppFormatters.stripDiacritics(input);
+
+  /// Tạo đầy đủ dữ liệu VietQR cho cửa hàng: chuỗi EMVCo + link ảnh gửi Zalo.
+  /// Trả về `null` khi chưa cấu hình STK hoặc ngân hàng không hỗ trợ.
+  static ({String payload, String? linkUrl, String account})? forStore({
+    required String bankName,
+    required String bankAccount,
+    String bankHolder = '',
+    required int amount,
+    required String addInfo,
+  }) {
+    final acc = cleanAccountNumber(bankAccount);
+    if (acc.isEmpty) return null;
+    final payload = buildEmvCoPayload(
+      bankName: bankName,
+      accountNumber: acc,
+      amount: amount,
+      addInfo: addInfo,
+    );
+    if (payload == null) return null;
+    return (
+      payload: payload,
+      linkUrl: buildQuickLinkUrl(
+        bankName: bankName,
+        accountNumber: acc,
+        amount: amount,
+        addInfo: addInfo,
+        accountName: bankHolder,
+      ),
+      account: acc,
+    );
   }
 
   static String sanitizeDescription(String raw, {int maxLength = 50}) {

@@ -4,6 +4,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/csv_exporter.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/modern_ui.dart';
+import 'dialogs/close_drawer_dialog.dart';
 import 'dialogs/manual_cash_dialog.dart';
 import 'dialogs/order_receipt_dialog.dart';
 
@@ -18,6 +19,16 @@ class ReportsCashflowScreen extends StatefulWidget {
 
 class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
   BusinessController get ctrl => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ctrl.isOwner && ctrl.reportSummary == null && !ctrl.isLoadingReport) {
+        ctrl.loadReportPeriod();
+      }
+    });
+  }
 
   DateTime _parseAnchorDate(String iso) {
     return DateTime.tryParse(iso) ?? DateTime.now();
@@ -103,35 +114,63 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
     final anchor = ctrl.reportAnchorDate;
     final gran = ctrl.reportGranularity;
 
-    // Lọc đơn BÁN HÀNG, toàn bộ đơn hàng trong kỳ & giao dịch dòng tiền
-    final filteredAllOrders = ctrl.orders
-        .where((o) => _matchesPeriod(o.dateStr, anchor, gran))
-        .toList();
+    // Ưu tiên dữ liệu kỳ từ máy chủ (OWNER), dự phòng lọc trên dữ liệu gần nhất
+    final filteredAllOrders = (ctrl.isOwner && ctrl.reportOrders.isNotEmpty)
+        ? ctrl.reportOrders
+        : ctrl.orders
+            .where((o) => _matchesPeriod(o.dateStr, anchor, gran))
+            .toList();
     final filteredSaleOrders = filteredAllOrders
-        .where((o) => o.orderType == 'SALE')
+        .where((o) => o.isSale)
         .toList();
 
-    final filteredCash = ctrl.cashTransactions
-        .where((c) => _matchesPeriod(c.dateStr, anchor, gran))
-        .toList();
+    final filteredCash = (ctrl.isOwner && ctrl.reportCash.isNotEmpty)
+        ? ctrl.reportCash
+        : ctrl.cashTransactions
+            .where((c) => _matchesPeriod(c.dateStr, anchor, gran))
+            .toList();
 
-    final totalRev = filteredSaleOrders.fold<int>(0, (s, o) => s + o.totalAmount);
-    final totalCogs = filteredSaleOrders.fold<int>(0, (s, o) => s + o.cogs);
-    final grossProfit = totalRev - totalCogs;
-    final operatingExpense = filteredCash
-        .where((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE')
-        .fold<int>(0, (s, c) => s + c.amount);
-    final netProfit = grossProfit - operatingExpense;
+    final summary = ctrl.isOwner ? ctrl.reportSummary : null;
+    final totalRev = summary?.revenue ?? filteredSaleOrders.fold<int>(0, (s, o) => s + o.totalAmount);
+    final totalCogs = summary?.cogs ?? filteredSaleOrders.fold<int>(0, (s, o) => s + o.cogs);
+    final grossProfit = summary?.grossProfit ?? (totalRev - totalCogs);
+    final operatingExpense = summary?.operatingExpense ??
+        filteredCash
+            .where((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE')
+            .fold<int>(0, (s, c) => s + c.amount);
+    final netProfit = summary?.netProfit ?? (grossProfit - operatingExpense);
 
-    final cashIn = filteredCash.where((c) => c.flow == 'IN').fold<int>(0, (s, c) => s + c.amount);
-    final cashOut = filteredCash.where((c) => c.flow == 'OUT').fold<int>(0, (s, c) => s + c.amount);
-    final netCash = cashIn - cashOut;
+    final cashIn = summary?.cashIn ?? filteredCash.where((c) => c.flow == 'IN').fold<int>(0, (s, c) => s + c.amount);
+    final cashOut = summary?.cashOut ?? filteredCash.where((c) => c.flow == 'OUT').fold<int>(0, (s, c) => s + c.amount);
+    final netCash = summary?.netCash ?? (cashIn - cashOut);
 
     final roots = ctrl.categories.where((c) => c.parentId == null).toList();
-    final rootIds = roots.map((r) => r.id).toSet();
-    final otherCatRev = filteredSaleOrders
-        .where((o) => !rootIds.contains(o.categoryRootId))
-        .fold<int>(0, (s, o) => s + o.totalAmount);
+    final productRootCat = <int, int>{};
+    for (final p in ctrl.products) {
+      var cur = ctrl.categories.where((c) => c.id == p.categoryId).firstOrNull;
+      while (cur != null && cur.parentId != null) {
+        final parent = ctrl.categories.where((c) => c.id == cur!.parentId).firstOrNull;
+        if (parent == null) break;
+        cur = parent;
+      }
+      if (cur != null) productRootCat[p.id] = cur.id;
+    }
+    final catRevMap = <int, int>{};
+    var otherCatRev = 0;
+    for (final o in filteredSaleOrders) {
+      if (o.items.isEmpty) {
+        otherCatRev += o.totalAmount;
+      } else {
+        for (final it in o.items) {
+          final rid = productRootCat[it.productId];
+          if (rid != null) {
+            catRevMap[rid] = (catRevMap[rid] ?? 0) + it.lineTotal;
+          } else {
+            otherCatRev += it.lineTotal;
+          }
+        }
+      }
+    }
 
     final semantic = context.appColors;
     final colors = Theme.of(context).colorScheme;
@@ -278,8 +317,8 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
         return ListView(
           padding: pagePad,
           children: [
-            // Báo cáo tổng kết ngày hôm trước (tự động sẵn sàng từ 6h sáng mỗi ngày)
-            if (ctrl.isMorningReportReady) ...[
+            // Báo cáo tổng kết ngày hôm trước (chỉ Chủ hộ, sẵn sàng từ 6h sáng)
+            if (ctrl.isOwner && ctrl.isMorningReportReady) ...[
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: Container(
@@ -390,6 +429,15 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                       iconColor: colors.primary,
                       title: 'Chốt két hôm nay (${todayDrawer.displayDate})',
                       subtitle: 'Đối soát nhanh tiền mặt trong két & chuyển khoản cuối ngày',
+                      trailing: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 38),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        onPressed: () => showCloseDrawerDialog(context, ctrl),
+                        icon: const Icon(Icons.lock_clock_rounded, size: 17),
+                        label: const Text('Chốt két cuối ca', style: TextStyle(fontSize: 12.5)),
+                      ),
                     ),
                     const SizedBox(height: 12),
                     ResponsiveKpiGrid(
@@ -437,12 +485,20 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
             ),
             SizedBox(height: gap),
 
+            if (!ctrl.isOwner) ...[
+              ordersCard,
+            ] else ...[
             // Granularity & Period Navigation Bar
             Card(
               child: Padding(
                 padding: cardPad,
             child: Column(
               children: [
+                if (ctrl.isLoadingReport)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -673,9 +729,7 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                   const Text('Chưa có danh mục gốc nào.', style: TextStyle(fontSize: 12, color: Colors.grey))
                 else ...[
                   ...roots.map((r) {
-                    final catRev = filteredSaleOrders
-                        .where((o) => o.categoryRootId == r.id)
-                        .fold<int>(0, (s, o) => s + o.totalAmount);
+                    final catRev = catRevMap[r.id] ?? 0;
                     final pct = totalRev > 0 ? (catRev / totalRev) : 0.0;
                     return _buildCategoryProgressRow('${r.icon} ${r.name}', catRev, pct);
                   }),
@@ -699,6 +753,7 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
           rightFlex: 1,
           gap: gap,
         ),
+            ],
           ],
         );
       },

@@ -28,7 +28,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
   late final TextEditingController _noteCtrl;
   String _method = 'CASH';
   late String _category;
-  int? _selectedSupId;
   bool _isSaving = false;
 
   bool get _isIncome => widget.flow == 'IN';
@@ -39,7 +38,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
     _amountCtrl = TextEditingController(text: CurrencyInputFormatter.format(500000));
     _noteCtrl = TextEditingController();
     _category = _isIncome ? 'OTHER_IN' : 'OPERATING_EXPENSE';
-    _selectedSupId = widget.ctrl.suppliers.isNotEmpty ? widget.ctrl.suppliers.first.id : null;
   }
 
   @override
@@ -60,7 +58,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
       amount: amt,
       method: _method,
       note: _noteCtrl.text.trim(),
-      supplierId: _category == 'SUPPLIER_DEBT_PAY' ? _selectedSupId : null,
     );
 
     if (!mounted) return;
@@ -90,7 +87,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final ctrl = widget.ctrl;
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -135,49 +131,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (!_isIncome && ctrl.suppliers.isNotEmpty) ...[
-                  SegmentedButton<String>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: 'OPERATING_EXPENSE',
-                        label: Text('Chi phí vận hành', style: TextStyle(fontSize: 12)),
-                      ),
-                      ButtonSegment(
-                        value: 'SUPPLIER_DEBT_PAY',
-                        label: Text('Trả nợ NCC', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                    selected: {_category},
-                    onSelectionChanged: (v) => setState(() => _category = v.first),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_category == 'SUPPLIER_DEBT_PAY') ...[
-                    DropdownButtonFormField<int>(
-                      initialValue: ctrl.suppliers.any((s) => s.id == _selectedSupId)
-                          ? _selectedSupId
-                          : ctrl.suppliers.first.id,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Chọn Nhà cung cấp cần trả nợ',
-                        prefixIcon: Icon(Icons.local_shipping_outlined),
-                      ),
-                      items: ctrl.suppliers.map((s) {
-                        return DropdownMenuItem(
-                          value: s.id,
-                          child: Text(
-                            '${s.name} (Nợ: ${AppFormatters.formatVnd(s.payableDebt)})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        );
-                      }).toList(),
-                      validator: (v) => v == null ? 'Vui lòng chọn nhà cung cấp' : null,
-                      onChanged: (v) => setState(() => _selectedSupId = v),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                ],
-
                 TextFormField(
                   controller: _amountCtrl,
                   keyboardType: TextInputType.number,

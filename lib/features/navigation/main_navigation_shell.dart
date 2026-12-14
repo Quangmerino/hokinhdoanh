@@ -23,41 +23,71 @@ class MainNavigationShell extends StatefulWidget {
 }
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
-  // The guide uses the same screen indices, independent of display order.
+  // 4-tab tinh gọn: Bán hàng · Hàng hóa (Danh mục + Tồn kho) · Sổ nợ · Báo cáo
   static const _destinations = [
     (1, 'Bán hàng', Icons.point_of_sale_outlined, Icons.point_of_sale_rounded),
-    (0, 'Danh mục', Icons.grid_view_outlined, Icons.grid_view_rounded),
-    (2, 'Kho & giá', Icons.inventory_2_outlined, Icons.inventory_2_rounded),
-    (3, 'Sổ nợ', Icons.people_outline_rounded, Icons.people_rounded),
-    (4, 'Dòng tiền', Icons.bar_chart_outlined, Icons.bar_chart_rounded),
+    (0, 'Hàng hóa', Icons.inventory_2_outlined, Icons.inventory_2_rounded),
+    (2, 'Sổ nợ', Icons.people_outline_rounded, Icons.people_rounded),
+    (3, 'Báo cáo', Icons.bar_chart_outlined, Icons.bar_chart_rounded),
   ];
 
   int _screen = 1;
-  int _inventoryTab = 0;
   final Set<int> _visited = {1};
   bool _refreshing = false;
 
   BusinessController get ctrl => widget.controller;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          ctrl.isAuthenticated &&
-          ctrl.marketPriceFeed == null &&
-          !ctrl.isLoadingMarketPrices) {
-        ctrl.loadMarketPrices();
-      }
+  void _open(int screen) {
+    final target = screen.clamp(0, 3);
+    setState(() {
+      _screen = target;
+      _visited.add(target);
     });
   }
 
-  void _open(int screen, {int? inventoryTab}) {
-    setState(() {
-      _screen = screen;
-      _visited.add(screen);
-      if (inventoryTab != null) _inventoryTab = inventoryTab;
-    });
+  void _openMarketPricesModal() {
+    ctrl.markMarketAlertRead();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        initialChildSize: 0.85,
+        minChildSize: 0.5,
+        maxChildSize: 0.95,
+        expand: false,
+        builder: (ctx, _) => Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '📈 Giá Thị Trường Hàng Ngày',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: InventoryMarketScreen(
+                controller: ctrl,
+                initialSubTab: 1,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showGuide(int tab) {
@@ -65,7 +95,17 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       context,
       ctrl,
       initialTab: tab,
-      onNavigateTab: _open,
+      onNavigateTab: (legacyIndex) {
+        // Ánh xạ chỉ số từ hướng dẫn sang 4 tab mới
+        final mapped = switch (legacyIndex) {
+          0 => 0,
+          1 => 1,
+          2 => 0,
+          3 => 2,
+          _ => 3,
+        };
+        _open(mapped);
+      },
     );
   }
 
@@ -73,11 +113,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     if (_refreshing || ctrl.isRefreshing) return;
     setState(() => _refreshing = true);
     final error = await ctrl.refreshData();
-    if (ctrl.isAuthenticated &&
-        _visited.contains(2) &&
-        !ctrl.isLoadingMarketPrices) {
-      await ctrl.loadMarketPrices();
-    }
     if (!mounted) return;
     setState(() => _refreshing = false);
     ScaffoldMessenger.of(context).showSnackBar(
@@ -110,7 +145,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   Future<void> _openMorningReport() async {
     await ctrl.openYesterdayMorningReport();
     if (!mounted) return;
-    _open(4);
+    _open(3);
   }
 
   Widget _screenAt(int index) {
@@ -118,12 +153,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     return switch (index) {
       0 => CatalogScreen(controller: ctrl, onSwitchToPos: () => _open(1)),
       1 => PosOrderScreen(controller: ctrl, onOpenCatalog: () => _open(0)),
-      2 => InventoryMarketScreen(
-          controller: ctrl,
-          initialSubTab: _inventoryTab,
-          onSubTabChanged: (value) => setState(() => _inventoryTab = value),
-        ),
-      3 => HouseholdDebtScreen(controller: ctrl),
+      2 => HouseholdDebtScreen(controller: ctrl),
       _ => ReportsCashflowScreen(controller: ctrl),
     };
   }
@@ -155,7 +185,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
         Widget destinationIcon(int screen, IconData icon) {
           return Badge(
-            isLabelVisible: screen == 2 && lowCount > 0,
+            isLabelVisible: screen == 0 && lowCount > 0,
             backgroundColor: semantic.danger,
             label: Text('$lowCount'),
             child: Icon(icon),
@@ -248,22 +278,24 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             ),
             actions: [
               if (wide) ...[
-                _HeaderBalancePill(
-                  label: 'Số dư quỹ',
-                  value: ctrl.totalCashBalance,
-                  icon: Icons.account_balance_wallet_rounded,
-                  accent: semantic.success,
-                  bg: semantic.successBg,
-                  onTap: () => _open(4),
-                ),
-                const SizedBox(width: 10),
+                if (ctrl.isOwner) ...[
+                  _HeaderBalancePill(
+                    label: 'Số dư quỹ',
+                    value: ctrl.totalCashBalance,
+                    icon: Icons.account_balance_wallet_rounded,
+                    accent: semantic.success,
+                    bg: semantic.successBg,
+                    onTap: () => _open(3),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 _HeaderBalancePill(
                   label: 'Nợ phải thu',
                   value: ctrl.totalHouseholdDebt,
                   icon: Icons.receipt_long_rounded,
                   accent: semantic.warning,
                   bg: semantic.warningBg,
-                  onTap: () => _open(3),
+                  onTap: () => _open(2),
                 ),
                 const SizedBox(width: 12),
                 IconButton(
@@ -280,9 +312,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 onPressed: () => showNotificationsSheet(
                   context,
                   ctrl,
-                  onOpenInventoryAlerts: () => _open(2, inventoryTab: 0),
-                  onOpenMarketPrices: () => _open(2, inventoryTab: 1),
-                  onOpenMorningReport: _openMorningReport,
+                  onOpenInventoryAlerts: () => _open(0),
+                  onOpenMarketPrices: _openMarketPricesModal,
+                  onOpenMorningReport: ctrl.isOwner ? _openMorningReport : null,
                   onSyncPending: _syncPendingOffline,
                 ),
                 icon: Badge(
@@ -327,11 +359,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     Icons.person_outline_rounded,
                     'Tài khoản & đăng xuất',
                   ),
-                  _menuItem(
-                    'settings',
-                    Icons.settings_outlined,
-                    'Cài đặt cửa hàng & VietQR',
-                  ),
+                  if (ctrl.isOwner)
+                    _menuItem(
+                      'settings',
+                      Icons.settings_outlined,
+                      'Cài đặt cửa hàng & VietQR',
+                    ),
                   _menuItem(
                     'theme',
                     Icons.brightness_6_outlined,
@@ -490,7 +523,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                                 ],
                               ),
                             ),
-                          if (ctrl.hasUnreadMorningReport && _screen != 4)
+                          if (ctrl.isOwner && ctrl.hasUnreadMorningReport && _screen != 3)
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(

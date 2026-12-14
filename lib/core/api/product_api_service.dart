@@ -7,12 +7,9 @@ class ProductApiService {
 
   ProductApiService({required this.apiClient});
 
-  /// Lấy danh sách sản phẩm từ backend
+  /// Lấy danh sách sản phẩm từ backend (phân trang)
   Future<List<ProductModel>> getProducts({
     String? search,
-    int? categoryId,
-    int? supplierId,
-    bool? lowStockOnly,
     int page = 1,
     int limit = 100,
   }) async {
@@ -21,9 +18,6 @@ class ProductApiService {
       'limit': limit,
     };
     if (search != null && search.isNotEmpty) query['search'] = search;
-    if (categoryId != null) query['categoryId'] = categoryId;
-    if (supplierId != null) query['supplierId'] = supplierId;
-    if (lowStockOnly == true) query['lowStockOnly'] = 'true';
 
     final response = await apiClient.get(
       ApiConstants.products,
@@ -37,20 +31,15 @@ class ProductApiService {
     return [];
   }
 
-  /// Lấy báo cáo tồn kho & định giá
-  Future<Map<String, dynamic>> getInventorySummary() async {
-    final response = await apiClient.get('${ApiConstants.products}/summary/inventory-value');
-    return response as Map<String, dynamic>;
-  }
-
-  /// Lấy danh sách sản phẩm chạm ngưỡng tồn kho an toàn
-  Future<List<ProductModel>> getLowStockAlerts() async {
-    final response = await apiClient.get('${ApiConstants.products}/alerts/low-stock');
-    if (response is Map<String, dynamic> && response['items'] is List) {
-      final items = response['items'] as List;
-      return items.map((item) => _mapToProduct(item as Map<String, dynamic>)).toList();
+  /// Tải toàn bộ mặt hàng qua nhiều trang (không bị giới hạn 200 món)
+  Future<List<ProductModel>> getAllProducts({int pageSize = 500, int maxPages = 20}) async {
+    final all = <ProductModel>[];
+    for (var page = 1; page <= maxPages; page++) {
+      final batch = await getProducts(page: page, limit: pageSize);
+      all.addAll(batch);
+      if (batch.length < pageSize) break;
     }
-    return [];
+    return all;
   }
 
   /// Tạo sản phẩm mới
@@ -73,7 +62,6 @@ class ProductApiService {
         'packPrice': product.packPrice,
         'trackShell': product.trackReturnableShell,
         'specNote': product.specNote.trim().isEmpty ? null : product.specNote.trim(),
-        'imagePath': product.imagePath,
         'expiryDate': (product.expiryDate == null || product.expiryDate!.trim().isEmpty)
             ? null
             : product.expiryDate!.trim(),
@@ -85,7 +73,8 @@ class ProductApiService {
     return _mapToProduct(pMap);
   }
 
-  /// Cập nhật thông tin sản phẩm
+  /// Cập nhật thông tin sản phẩm. Tồn kho không gửi lên để tránh ghi đè số lượng
+  /// đã bán/nhập trên máy khác; muốn đổi tồn hãy dùng Kiểm kê.
   Future<ProductModel> updateProduct(int id, ProductModel product) async {
     final response = await apiClient.patch(
       '${ApiConstants.products}/$id',
@@ -96,7 +85,6 @@ class ProductApiService {
         'primarySupplierId': product.primarySupplierId > 0 ? product.primarySupplierId : null,
         'supplierIds': product.supplierIds,
         'baseUnit': product.baseUnit.trim(),
-        'stockQty': product.stockQty,
         'minStock': product.minStock,
         'costPrice': product.costPrice,
         'retailPrice': product.retailPrice,
@@ -105,7 +93,6 @@ class ProductApiService {
         'packPrice': product.packPrice,
         'trackShell': product.trackReturnableShell,
         'specNote': product.specNote.trim().isEmpty ? null : product.specNote.trim(),
-        'imagePath': product.imagePath,
         'expiryDate': (product.expiryDate == null || product.expiryDate!.trim().isEmpty)
             ? null
             : product.expiryDate!.trim(),
@@ -161,7 +148,6 @@ class ProductApiService {
       packPrice: (map['packPrice'] as num?)?.toInt() ?? 0,
       trackReturnableShell: map['trackShell'] as bool? ?? false,
       specNote: map['specNote'] as String? ?? '',
-      imagePath: map['imagePath'] as String?,
       expiryDate: map['expiryDate'] as String?,
     );
   }

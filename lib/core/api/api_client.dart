@@ -68,7 +68,7 @@ class ApiClient {
           statusCode: 0,
         );
       }
-      throw ApiException(message: 'Lỗi kết nối: $msg', statusCode: 0);
+      throw ApiException(message: 'Lỗi kết nối: $msg', statusCode: -1);
     }
   }
 
@@ -120,7 +120,11 @@ class ApiClient {
       onUnauthorized?.call();
     }
 
-    String errorMessage = 'Đã có lỗi xảy ra (${response.statusCode})';
+    String errorMessage = response.statusCode == 429
+        ? 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.'
+        : response.statusCode == 403
+            ? 'Tài khoản của bạn không có quyền thực hiện thao tác này.'
+            : 'Đã có lỗi xảy ra (${response.statusCode})';
     if (decoded is Map<String, dynamic>) {
       final msg = decoded['message'];
       if (msg is String) {

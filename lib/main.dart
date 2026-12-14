@@ -6,7 +6,6 @@ import 'features/navigation/main_navigation_shell.dart';
 
 // Exports for convenience and backwards compatibility
 export 'core/controllers/business_controller.dart';
-export 'core/database/app_database.dart';
 export 'core/models/models.dart';
 export 'core/utils/formatters.dart';
 export 'features/auth/screens/login_screen.dart';

@@ -25,7 +25,9 @@ void showNotificationsSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
-    builder: (ctx) => DraggableScrollableSheet(
+    builder: (ctx) => ListenableBuilder(
+      listenable: ctrl,
+      builder: (ctx, _) => DraggableScrollableSheet(
       initialChildSize: 0.65,
       minChildSize: 0.4,
       maxChildSize: 0.9,
@@ -94,20 +96,28 @@ void showNotificationsSheet(
                       ],
                     ),
                     const SizedBox(height: 6),
-                    ...ctrl.pendingSyncQueue.take(3).map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          '• ${item['summary'] ?? 'Giao dịch chờ đồng bộ'}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ),
-                    if (ctrl.pendingSyncCount > 3)
-                      Text(
-                        '… và ${ctrl.pendingSyncCount - 3} bản ghi khác',
-                        style: const TextStyle(fontSize: 11.5),
-                      ),
+                    ...List.generate(ctrl.pendingSyncQueue.length, (idx) {
+                      final item = ctrl.pendingSyncQueue[idx];
+                      return Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '• ${item['summary'] ?? 'Giao dịch chờ đồng bộ'}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Bỏ bản ghi lỗi này',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                            onPressed: () {
+                              final id = item['id']?.toString() ?? '';
+                              if (id.isNotEmpty) ctrl.discardPendingItem(id);
+                            },
+                          ),
+                        ],
+                      );
+                    }),
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -344,6 +354,7 @@ void showNotificationsSheet(
           ],
         ),
       ),
+    ),
     ),
   );
 }

@@ -125,7 +125,12 @@ void showUserProfileDialog(BuildContext context, BusinessController ctrl) {
               context: ctx,
               builder: (c) => AlertDialog(
                 title: const Text('Xác nhận đăng xuất?'),
-                content: const Text('Bạn có chắc chắn muốn đăng xuất tài khoản khỏi thiết bị này không?'),
+                content: Text(
+                  ctrl.pendingSyncCount > 0
+                      ? 'Bạn còn ${ctrl.pendingSyncCount} bản ghi chưa đồng bộ lên máy chủ (mất mạng). '
+                          'Dữ liệu này vẫn sẽ được giữ an toàn cho tài khoản của bạn trên thiết bị này để đồng bộ khi đăng nhập lại.\n\nBạn vẫn muốn đăng xuất?'
+                      : 'Bạn có chắc chắn muốn đăng xuất tài khoản khỏi thiết bị này không?',
+                ),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
                   FilledButton(

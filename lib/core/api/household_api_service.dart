@@ -26,15 +26,6 @@ class HouseholdApiService {
     return [];
   }
 
-  /// Lấy chi tiết sổ nợ kèm lịch sử
-  Future<HouseholdModel> getHouseholdDetail(int id) async {
-    final response = await apiClient.get('${ApiConstants.households}/$id');
-    final map = response as Map<String, dynamic>;
-    final rawLedgers = map['recentLedger'] as List<dynamic>? ?? [];
-    final ledgers = rawLedgers.map((l) => _mapToLedger(l as Map<String, dynamic>)).toList();
-    return _mapToHousehold(map, ledger: ledgers);
-  }
-
   /// Lấy lịch sử biến động sổ nợ phân trang
   Future<List<DebtLedgerEntry>> getLedger(int id, {int page = 1, int limit = 50}) async {
     final response = await apiClient.get(
@@ -47,13 +38,6 @@ class HouseholdApiService {
       return list.map((l) => _mapToLedger(l as Map<String, dynamic>)).toList();
     }
     return [];
-  }
-
-  /// Lấy tin nhắn mẫu nhắc nợ
-  Future<String> getDebtNotice(int id) async {
-    final response = await apiClient.get('${ApiConstants.households}/$id/debt-notice');
-    final map = response as Map<String, dynamic>;
-    return map['noticeMessage'] as String? ?? '';
   }
 
   /// Tạo sổ hộ gia đình mới
@@ -77,7 +61,7 @@ class HouseholdApiService {
     return _mapToHousehold(hhMap);
   }
 
-  /// Cập nhật sổ hộ gia đình
+  /// Cập nhật thông tin hộ (dư nợ & vỏ chỉ thay đổi qua bán hàng / thu nợ / ghi nợ)
   Future<HouseholdModel> updateHousehold(int id, HouseholdModel household) async {
     final response = await apiClient.patch(
       '${ApiConstants.households}/$id',
@@ -87,8 +71,6 @@ class HouseholdApiService {
         'phone': household.phone.trim().isEmpty ? null : household.phone.trim(),
         'address': household.address.trim().isEmpty ? null : household.address.trim(),
         'creditLimit': household.creditLimit,
-        'currentDebt': household.currentDebt,
-        'containerOwed': household.containerOwed,
         'members': household.members,
       },
     );
@@ -120,11 +102,10 @@ class HouseholdApiService {
     return response as Map<String, dynamic>;
   }
 
-  /// Ghi nợ thêm cho hộ gia đình
+  /// Ghi nợ thêm không qua đơn hàng (VD: cho mượn tiền, nợ cũ chưa ghi)
   Future<Map<String, dynamic>> addDebt(
     int id, {
     required int amount,
-    int containersTaken = 0,
     String? actorName,
     required String description,
   }) async {
@@ -132,7 +113,6 @@ class HouseholdApiService {
       '${ApiConstants.households}/$id/add-debt',
       body: {
         'amount': amount,
-        'containersTaken': containersTaken,
         'actorName': actorName,
         'description': description,
       },

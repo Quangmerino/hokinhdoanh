@@ -6,53 +6,54 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/qr_downloader.dart';
 import '../../../core/utils/vietqr_helper.dart';
+import '../../../core/widgets/modern_ui.dart';
 
-void showOrderReceiptDialog(
+Future<void> showOrderReceiptDialog(
   BuildContext context,
   BusinessController ctrl,
   OrderRecordModel order,
-) {
+) async {
   final store = ctrl.storeConfig;
-  final isSale = order.orderType == 'SALE';
+  final isSale = order.isSale;
   final cleanAcc = VietQrHelper.cleanAccountNumber(store.bankAccount);
-  final payableAmount = order.debtAmount > 0 ? order.debtAmount : order.totalAmount;
+  final showQr = isSale && order.debtAmount > 0 && cleanAcc.isNotEmpty;
+  final payableAmount = order.debtAmount;
   final addInfo = 'Thanh toan don ${order.id}';
 
-  final qrPayload = (isSale && cleanAcc.isNotEmpty)
-      ? VietQrHelper.buildEmvCoPayload(
+  final qr = showQr
+      ? VietQrHelper.forStore(
           bankName: store.bankName,
-          accountNumber: cleanAcc,
+          bankAccount: store.bankAccount,
+          bankHolder: store.bankHolder,
           amount: payableAmount,
           addInfo: addInfo,
         )
       : null;
+  final qrPayload = qr?.payload;
+  final qrUrl = qr?.linkUrl;
 
-  final qrUrl = (isSale && cleanAcc.isNotEmpty)
-      ? VietQrHelper.buildQuickLinkUrl(
-          bankName: store.bankName,
-          accountNumber: cleanAcc,
-          amount: payableAmount,
-          addInfo: addInfo,
-          accountName: store.bankHolder,
-        )
-      : null;
+  final itemLines = order.items.map(
+    (it) =>
+        '  - ${it.productName} x${it.quantity % 1 == 0 ? it.quantity.toInt() : it.quantity} = ${AppFormatters.formatVnd(it.lineTotal)}',
+  );
 
   final receiptText = [
     '🧾 [${store.storeName}]',
     '${isSale ? "HÓA ĐƠN BÁN HÀNG" : "PHIẾU NHẬP KHO"} #${order.id}',
     'Thời gian: ${order.dateStr}',
     '--------------------------------',
-    'Chi tiết: ${order.description}',
+    if (itemLines.isNotEmpty) ...itemLines else 'Chi tiết: ${order.description}',
+    '--------------------------------',
     'Tổng tiền: ${AppFormatters.formatVnd(order.totalAmount)}',
     'Đã thanh toán: ${AppFormatters.formatVnd(order.paidAmount)}',
     if (order.debtAmount > 0) 'Còn ghi nợ: ${AppFormatters.formatVnd(order.debtAmount)}',
-    if (isSale && cleanAcc.isNotEmpty)
+    if (showQr)
       'CK: ${store.bankName} - $cleanAcc${store.bankHolder.trim().isNotEmpty ? " (${store.bankHolder.trim().toUpperCase()})" : ""}',
     if (qrUrl != null) 'Link VietQR: $qrUrl',
     'Cảm ơn quý khách!',
   ].join('\n');
 
-  showDialog(
+  await showDialog(
     context: context,
     builder: (ctx) {
       final theme = Theme.of(ctx);
@@ -116,34 +117,20 @@ void showOrderReceiptDialog(
           ),
         ),
         actions: [
-          if (ctrl.isOwner)
+          if (ctrl.isOwner && order.canCancel)
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: semantic.danger),
               onPressed: () async {
-                final ok = await showDialog<bool>(
-                  context: ctx,
-                  builder: (c) => AlertDialog(
-                    title: const Text('Xác nhận hủy / hoàn đơn?'),
-                    content: Text(
+                final ok = await confirmDanger(
+                  ctx,
+                  title: 'Xác nhận hủy / hoàn đơn?',
+                  message:
                       'Bạn có chắc muốn hủy đơn #${order.id} (${AppFormatters.formatVnd(order.totalAmount)})? '
-                      'Tiền đã thanh toán sẽ được ghi hoàn lại vào Sổ quỹ.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(c, false),
-                        child: const Text('Không'),
-                      ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: semantic.danger,
-                        ),
-                        onPressed: () => Navigator.pop(c, true),
-                        child: const Text('Hủy đơn'),
-                      ),
-                    ],
-                  ),
+                      'Tồn kho, công nợ và tiền đã thanh toán sẽ được hoàn trả tự động.',
+                  confirmLabel: 'Hủy đơn',
+                  cancelLabel: 'Không',
                 );
-                if (ok != true) return;
+                if (!ok) return;
                 final err = await ctrl.cancelOrder(order.id);
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);

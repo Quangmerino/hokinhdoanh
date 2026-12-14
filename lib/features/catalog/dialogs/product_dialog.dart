@@ -61,7 +61,9 @@ class _ProductDialogState extends State<_ProductDialog> {
     _skuCtrl = TextEditingController(text: edit?.sku ?? '');
     _unitCtrl = TextEditingController(text: edit?.baseUnit ?? 'Cái');
     _stockCtrl = TextEditingController(text: (edit?.stockQty ?? 0).toString());
-    _minStockCtrl = TextEditingController(text: (edit?.minStock ?? 5).toString());
+    _minStockCtrl = TextEditingController(
+      text: (edit?.minStock ?? ProductModel.lowStockThreshold).toString(),
+    );
     _costCtrl = TextEditingController(
       text: edit != null && edit.costPrice > 0 ? CurrencyInputFormatter.format(edit.costPrice) : '0',
     );
@@ -351,9 +353,10 @@ class _ProductDialogState extends State<_ProductDialog> {
                       flex: 3,
                       child: TextFormField(
                         controller: _stockCtrl,
+                        readOnly: widget.editProduct != null,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(
-                          labelText: 'Tồn kho *',
+                        decoration: InputDecoration(
+                          labelText: widget.editProduct != null ? 'Tồn (chỉ đọc)' : 'Tồn kho *',
                         ),
                         validator: (v) => Validators.nonNegativeNumber(v, 'Không âm'),
                       ),

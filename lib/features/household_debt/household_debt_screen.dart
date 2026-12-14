@@ -4,6 +4,7 @@ import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/modern_ui.dart';
+import 'dialogs/add_debt_dialog.dart';
 import 'dialogs/collect_debt_dialog.dart';
 import 'dialogs/household_dialog.dart';
 import 'dialogs/vietqr_zalo_dialog.dart';
@@ -44,26 +45,16 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
   }
 
   Future<void> _confirmDeleteHousehold(HouseholdModel hh) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Xác nhận xóa Hộ Gia Đình?'),
-        content: Text(
+    final confirmed = await confirmDanger(
+      context,
+      title: 'Xác nhận xóa Hộ Gia Đình?',
+      message:
           'Bạn có chắc chắn muốn xóa sổ nợ của "${hh.name}"?'
           '${hh.currentDebt > 0 ? '\n⚠️ Cảnh báo: Hộ này vẫn còn dư nợ ${AppFormatters.formatVnd(hh.currentDebt)}!' : ''}'
           '${hh.containerOwed > 0 ? '\n⚠️ Cảnh báo: Hộ này vẫn đang giữ ${hh.containerOwed} vỏ bình/két!' : ''}',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Xóa'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Xóa',
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     final err = await ctrl.deleteHousehold(hh.id);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -83,10 +74,8 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
       if (_filterMode == 'DEBT' && h.currentDebt <= 0) return false;
       if (_filterMode == 'SHELL' && h.containerOwed <= 0) return false;
       if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery.toLowerCase();
-        if (!h.name.toLowerCase().contains(q) &&
-            !h.headName.toLowerCase().contains(q) &&
-            !h.phone.toLowerCase().contains(q)) {
+        if (!AppFormatters.matchesSearch(
+            '${h.name} ${h.headName} ${h.phone}', _searchQuery)) {
           return false;
         }
       }
@@ -213,19 +202,33 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                       },
                       title: Text(h.name, style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Text('Chủ hộ: ${h.headName} • SĐT: ${h.phone.isEmpty ? "---" : h.phone}'),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            h.currentDebt > 0 ? AppFormatters.formatVnd(h.currentDebt) : 'Hết nợ',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: h.currentDebt > 0 ? Colors.deepOrange : Colors.green,
-                            ),
+                          Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                h.currentDebt > 0 ? AppFormatters.formatVnd(h.currentDebt) : 'Hết nợ',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: h.currentDebt > 0 ? Colors.deepOrange : Colors.green,
+                                ),
+                              ),
+                              if (h.containerOwed > 0)
+                                Text('Giữ ${h.containerOwed} vỏ', style: const TextStyle(fontSize: 11, color: Colors.blue)),
+                            ],
                           ),
-                          if (h.containerOwed > 0)
-                            Text('Giữ ${h.containerOwed} vỏ', style: const TextStyle(fontSize: 11, color: Colors.blue)),
+                          if (h.currentDebt > 0 || h.containerOwed > 0) ...[
+                            const SizedBox(width: 4),
+                            IconButton(
+                              tooltip: 'Thu nợ nhanh',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.payments_outlined, size: 18, color: Colors.teal),
+                              onPressed: () => showCollectDebtDialog(context, ctrl, h),
+                            ),
+                          ],
                         ],
                       ),
                     );
@@ -293,6 +296,15 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                             onPressed: () => showCollectDebtDialog(context, ctrl, selectedHh),
                             icon: const Icon(Icons.payments_outlined, size: 17),
                             label: const Text('Thu Nợ / Trả Vỏ'),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                            ),
+                            onPressed: () => showAddDebtDialog(context, ctrl, selectedHh),
+                            icon: const Icon(Icons.note_add_outlined, size: 17),
+                            label: const Text('+ Ghi nợ'),
                           ),
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(

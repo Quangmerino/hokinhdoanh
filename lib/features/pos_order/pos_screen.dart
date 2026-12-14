@@ -11,6 +11,7 @@ import '../../core/utils/vietqr_helper.dart';
 import '../../core/widgets/barcode_scanner_dialog.dart';
 import '../../core/widgets/modern_ui.dart';
 import '../../core/widgets/quick_amount_chips.dart';
+import '../reports_cashflow/dialogs/order_receipt_dialog.dart';
 import 'dialogs/quick_debt_customer_dialog.dart';
 
 class PosOrderScreen extends StatefulWidget {
@@ -41,7 +42,7 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
 
   void _setSearch(String query) {
     setState(() {
-      _searchQuery = query.trim().toLowerCase();
+      _searchQuery = query.trim();
       _productLimit = _productPageSize;
     });
   }
@@ -294,8 +295,12 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
       _paidCtrl.text = '0';
       _noteCtrl.clear();
       _containerOwedDelta = 0;
+      _selectedHouseholdId = 0;
+      _selectedBuyerMember = null;
+      _paymentMethod = 'CASH';
     });
     final offlineNotice = ctrl.lastOfflineQueuedNotice;
+    final completedOrder = ctrl.lastCompletedOrder;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -310,12 +315,15 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
         behavior: SnackBarBehavior.floating,
       ),
     );
+    if (isSale && offlineNotice == null && completedOrder != null && mounted) {
+      await showOrderReceiptDialog(context, ctrl, completedOrder);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isSale = ctrl.posOrderType == 'SALE';
+    final isSale = !ctrl.isOwner || ctrl.posOrderType == 'SALE';
     final selectedHh = ctrl.households
         .where((h) => h.id == _selectedHouseholdId)
         .firstOrNull;
@@ -335,9 +343,7 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
-        final q = _searchQuery;
-        if (!p.name.toLowerCase().contains(q) &&
-            !p.sku.toLowerCase().contains(q)) {
+        if (!AppFormatters.matchesSearch('${p.name} ${p.sku}', _searchQuery)) {
           return false;
         }
       }
@@ -358,35 +364,37 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: 'SALE',
-                  icon: Icon(Icons.point_of_sale, size: 18),
-                  label: Text(
-                    'Bán hàng',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+            if (ctrl.isOwner) ...[
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: 'SALE',
+                    icon: Icon(Icons.point_of_sale, size: 18),
+                    label: Text(
+                      'Bán hàng',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
-                ),
-                ButtonSegment(
-                  value: 'PURCHASE',
-                  icon: Icon(Icons.move_to_inbox, size: 18),
-                  label: Text(
-                    'Nhập kho',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ButtonSegment(
+                    value: 'PURCHASE',
+                    icon: Icon(Icons.move_to_inbox, size: 18),
+                    label: Text(
+                      'Nhập kho',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
-                ),
-              ],
-              selected: {ctrl.posOrderType},
-              onSelectionChanged: (v) {
-                ctrl.setPosOrderType(v.first);
-                if (_selectedHouseholdId == 0 || v.first == 'PURCHASE') {
-                  _syncPaidAmountToTotal();
-                }
-              },
-            ),
-            const SizedBox(height: 12),
+                ],
+                selected: {ctrl.posOrderType},
+                onSelectionChanged: (v) {
+                  ctrl.setPosOrderType(v.first);
+                  if (_selectedHouseholdId == 0 || v.first == 'PURCHASE') {
+                    _syncPaidAmountToTotal();
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               'Chọn mặt hàng',
               style: theme.textTheme.titleLarge?.copyWith(
@@ -921,7 +929,7 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   });
                 },
               ),
-              if (selectedHh != null) ...[
+              if (selectedHh != null && selectedHh.members.length > 1) ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue:
@@ -994,46 +1002,69 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.indigo.shade200),
                 ),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            '🍾 Biến động vỏ két/bình:',
+                          const Text(
+                            '🍾 Vỏ bình / két đi kèm:',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
                             ),
                           ),
                           Text(
-                            'Số dương = giao thêm vỏ, số âm = khách trả lại vỏ',
-                            style: TextStyle(fontSize: 11, color: Colors.grey),
+                            _containerOwedDelta == 0
+                                ? 'Không đổi'
+                                : _containerOwedDelta > 0
+                                    ? 'Giao thêm $_containerOwedDelta vỏ'
+                                    : 'Khách trả ${_containerOwedDelta.abs()} vỏ',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: _containerOwedDelta > 0
+                                  ? Colors.deepOrange
+                                  : _containerOwedDelta < 0
+                                      ? Colors.teal
+                                      : Colors.grey,
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: () => setState(() => _containerOwedDelta--),
-                    ),
-                    Text(
-                      '$_containerOwedDelta',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _containerOwedDelta--),
+                              icon: const Icon(Icons.remove, size: 16),
+                              label: const Text('Khách trả vỏ',
+                                  style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _containerOwedDelta++),
+                              icon: const Icon(Icons.add, size: 16),
+                              label: const Text('Giao vỏ',
+                                  style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.add_circle_outline,
-                        color: Colors.indigo,
-                      ),
-                      onPressed: () => setState(() => _containerOwedDelta++),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
               ),
             ],
             const SizedBox(height: 14),
@@ -1299,21 +1330,44 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
             // Phương thức thanh toán
             SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
+              segments: [
+                const ButtonSegment(
                   value: 'CASH',
                   icon: Icon(Icons.payments_outlined, size: 16),
-                  label: Text('Tiền mặt'),
+                  label: Text('Tiền mặt', style: TextStyle(fontSize: 12)),
                 ),
-                ButtonSegment(
+                const ButtonSegment(
                   value: 'BANK',
                   icon: Icon(Icons.qr_code, size: 16),
-                  label: Text('Chuyển khoản'),
+                  label: Text('Chuyển khoản', style: TextStyle(fontSize: 12)),
                 ),
+                if (isSale)
+                  const ButtonSegment(
+                    value: 'DEBT',
+                    icon: Icon(Icons.receipt_long_outlined, size: 16),
+                    label: Text('Ghi nợ', style: TextStyle(fontSize: 12)),
+                  ),
               ],
-              selected: {_paymentMethod},
-              onSelectionChanged: (v) =>
-                  setState(() => _paymentMethod = v.first),
+              selected: {
+                if (isSale && _paidAmount == 0 && _finalTotal > 0 && _paymentMethod == 'CASH')
+                  'DEBT'
+                else
+                  _paymentMethod,
+              },
+              onSelectionChanged: (v) {
+                final sel = v.first;
+                setState(() {
+                  if (sel == 'DEBT') {
+                    _paymentMethod = 'CASH';
+                    _paidCtrl.text = '0';
+                  } else {
+                    _paymentMethod = sel;
+                    if (_paidAmount == 0 && _finalTotal > 0) {
+                      _syncPaidAmountToTotal();
+                    }
+                  }
+                });
+              },
             ),
             if (isSale && _paymentMethod == 'BANK' && ctrl.posCart.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -1323,14 +1377,14 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   final cleanAcc = VietQrHelper.cleanAccountNumber(store.bankAccount);
                   final qrAmount = _paidAmount > 0 ? _paidAmount : _finalTotal;
                   final addInfo = 'Thanh toan don hang ${store.storeName}';
-                  final payload = cleanAcc.isNotEmpty
-                      ? VietQrHelper.buildEmvCoPayload(
-                          bankName: store.bankName,
-                          accountNumber: cleanAcc,
-                          amount: qrAmount,
-                          addInfo: addInfo,
-                        )
-                      : null;
+                  final qr = VietQrHelper.forStore(
+                    bankName: store.bankName,
+                    bankAccount: store.bankAccount,
+                    bankHolder: store.bankHolder,
+                    amount: qrAmount,
+                    addInfo: addInfo,
+                  );
+                  final payload = qr?.payload;
                   final semantic = context.appColors;
 
                   if (payload == null) {
@@ -1552,19 +1606,56 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                           ],
                         ),
                       ),
-                      FilledButton.icon(
-                        onPressed: () {
-                          final target = _checkoutKey.currentContext;
-                          if (target != null) {
-                            Scrollable.ensureVisible(
-                              target,
-                              duration: const Duration(milliseconds: 250),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.shopping_bag_rounded, size: 18),
-                        label: const Text('Thanh toán'),
-                      ),
+                      if (isSale &&
+                          _selectedHouseholdId == 0 &&
+                          _debtAmount == 0 &&
+                          _paymentMethod == 'CASH' &&
+                          _discount == 0) ...[
+                        IconButton.outlined(
+                          tooltip: 'Tùy chỉnh thanh toán',
+                          onPressed: () {
+                            final target = _checkoutKey.currentContext;
+                            if (target != null) {
+                              Scrollable.ensureVisible(
+                                target,
+                                duration: const Duration(milliseconds: 250),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.tune_rounded, size: 18),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          onPressed: _isSubmitting ? null : _handleSubmit,
+                          icon: _isSubmitting
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.check_circle_outline, size: 17),
+                          label: const Text('Thu tiền'),
+                        ),
+                      ] else
+                        FilledButton.icon(
+                          onPressed: () {
+                            final target = _checkoutKey.currentContext;
+                            if (target != null) {
+                              Scrollable.ensureVisible(
+                                target,
+                                duration: const Duration(milliseconds: 250),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.shopping_bag_rounded, size: 18),
+                          label: const Text('Thanh toán'),
+                        ),
                     ],
                   ),
                 ),
@@ -1594,8 +1685,8 @@ class _ProductPickerTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final semantic = context.appColors;
-    final outOfStock = isSale && product.stockQty <= 0;
-    final lowStock = isSale && product.stockQty > 0 && product.stockQty < 10;
+    final outOfStock = isSale && product.isOutOfStock;
+    final lowStock = isSale && product.isLowStock;
     final price = AppFormatters.formatVnd(
       isSale ? product.retailPrice : product.costPrice,
     );

@@ -15,25 +15,17 @@ void showVietQrZaloDialog(
   final cleanAcc = VietQrHelper.cleanAccountNumber(store.bankAccount);
   final hasBankAcc = cleanAcc.isNotEmpty;
   final addInfo = 'Thanh toan cong no ${hh.name}';
+  final qrAmount = hh.currentDebt > 0 ? hh.currentDebt : 0;
 
-  final qrPayload = hasBankAcc
-      ? VietQrHelper.buildEmvCoPayload(
-          bankName: store.bankName,
-          accountNumber: cleanAcc,
-          amount: hh.currentDebt > 0 ? hh.currentDebt : 0,
-          addInfo: addInfo,
-        )
-      : null;
-
-  final qrLinkUrl = hasBankAcc
-      ? VietQrHelper.buildQuickLinkUrl(
-          bankName: store.bankName,
-          accountNumber: cleanAcc,
-          amount: hh.currentDebt > 0 ? hh.currentDebt : 0,
-          addInfo: addInfo,
-          accountName: store.bankHolder,
-        )
-      : null;
+  final qr = VietQrHelper.forStore(
+    bankName: store.bankName,
+    bankAccount: store.bankAccount,
+    bankHolder: store.bankHolder,
+    amount: qrAmount,
+    addInfo: addInfo,
+  );
+  final qrPayload = qr?.payload;
+  final qrLinkUrl = qr?.linkUrl;
 
   final reminderLines = <String>[
     '[${store.storeName} - PHIẾU ĐỐI CHIẾU CÔNG NỢ]',

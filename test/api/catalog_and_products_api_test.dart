@@ -3,9 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ho_kinh_doanh/core/api/api_client.dart';
 import 'package:ho_kinh_doanh/core/api/catalog_api_service.dart';
 import 'package:ho_kinh_doanh/core/api/product_api_service.dart';
-import 'package:ho_kinh_doanh/core/models/category_node.dart';
-import 'package:ho_kinh_doanh/core/models/product_model.dart';
-import 'package:ho_kinh_doanh/core/models/supplier_model.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -115,6 +112,45 @@ void main() {
 
       final payRes = await catalogApi.paySupplierDebt(1, amount: 5000000, note: 'Trả tiền bia');
       expect(payRes['remainingDebt'], 10000000);
+    });
+
+    test('CatalogApiService getSupplierLedger returns entries', () async {
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path.endsWith('/suppliers/1/ledger')) {
+          return http.Response(
+            jsonEncode({
+              'supplier': {'id': 1, 'name': 'NCC A', 'payableDebt': 1000000},
+              'ledger': [
+                {
+                  'id': 1,
+                  'dateStr': '2026-12-14 09:00',
+                  'description': 'Nhập hàng ghi nợ',
+                  'changeAmount': 2000000,
+                  'balanceAfter': 2000000,
+                  'orderId': 55,
+                },
+                {
+                  'id': 2,
+                  'dateStr': '2026-12-14 14:00',
+                  'description': 'Trả nợ NCC',
+                  'changeAmount': -1000000,
+                  'balanceAfter': 1000000,
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final apiClient = ApiClient(httpClient: mockClient);
+      final catalogApi = CatalogApiService(apiClient: apiClient);
+      final ledger = await catalogApi.getSupplierLedger(1);
+      expect(ledger.length, 2);
+      expect(ledger.first.changeAmount, 2000000);
+      expect(ledger.last.balanceAfter, 1000000);
     });
 
     test('ProductApiService products CRUD & stock adjustment', () async {

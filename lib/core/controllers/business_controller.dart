@@ -1,5 +1,4 @@
 import 'dart:math';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
@@ -11,16 +10,16 @@ import '../api/order_api_service.dart';
 import '../api/cashflow_api_service.dart';
 import '../api/settings_api_service.dart';
 import '../api/market_price_api_service.dart';
-import '../database/app_database.dart';
 import '../models/models.dart';
 import '../services/location_service.dart';
 import '../storage/token_storage.dart';
 import '../utils/formatters.dart';
-import '../utils/security_helper.dart';
+
+/// Kết quả đồng bộ hàng đợi offline
+typedef SyncResult = ({int synced, int failed, String? error});
 
 class BusinessController extends ChangeNotifier {
-  final LocalSqliteDatabase _db = LocalSqliteDatabase.instance;
-  final TokenStorage _tokenStorage = TokenStorage();
+  final TokenStorage _tokenStorage;
   final ApiClient apiClient;
   late final AuthApiService authApi = AuthApiService(apiClient: apiClient);
   late final CatalogApiService catalogApi = CatalogApiService(apiClient: apiClient);
@@ -32,15 +31,20 @@ class BusinessController extends ChangeNotifier {
   late final MarketPriceApiService marketPriceApi = MarketPriceApiService(apiClient: apiClient);
   final LocationService locationService = LocationService();
 
-  static const double lowStockAlertThreshold = 10.0;
+  /// Ngưỡng cảnh báo tồn kho thấp (dùng chung với ProductModel)
+  static const double lowStockAlertThreshold = ProductModel.lowStockThreshold;
 
-  BusinessController({ApiClient? client}) : apiClient = client ?? ApiClient() {
+  BusinessController({ApiClient? client, TokenStorage? storage})
+      : apiClient = client ?? ApiClient(),
+        _tokenStorage = storage ?? TokenStorage() {
     apiClient.onUnauthorized = _handleUnauthorized;
   }
 
   UserModel? currentUser;
   bool get isAuthenticated => currentUser != null;
-  bool get isOwner => currentUser?.isOwner ?? true;
+
+  /// Chỉ Chủ hộ mới có quyền quản trị. Mặc định đóng khi chưa có phiên.
+  bool get isOwner => currentUser?.isOwner ?? false;
 
   double fontScale = 1.0; // 1.0 (Thường), 1.15 (Lớn), 1.30 (Rất lớn)
   List<UserModel> staffAccounts = [];
@@ -60,8 +64,11 @@ class BusinessController extends ChangeNotifier {
   String? lastLoginIdentifier;
   bool rememberMePreference = true;
 
-  // Offline sync queue (lưu tạm bản ghi khi mất mạng để người dùng bấm đồng bộ)
-  List<Map<String, dynamic>> pendingSyncQueue = [];
+  /// Đơn vừa chốt thành công (để mở nhanh hóa đơn / VietQR)
+  OrderRecordModel? lastCompletedOrder;
+
+  // Hàng đợi offline: lưu bền theo từng tài khoản, mỗi đơn có clientUuid chống ghi trùng
+  List<Map<String, dynamic>> _allPendingItems = [];
   bool isSyncingPending = false;
   String? lastOfflineQueuedNotice;
 
@@ -81,9 +88,14 @@ class BusinessController extends ChangeNotifier {
   List<CartItemModel> posCart = [];
   int? selectedHouseholdId;
 
-  // Reports State
-  String reportGranularity = 'MONTH'; // 'DAY', 'WEEK', 'MONTH', 'YEAR'
+  // Reports State (dữ liệu theo kỳ do máy chủ tổng hợp)
+  String reportGranularity = 'DAY'; // 'DAY', 'WEEK', 'MONTH', 'YEAR'
   String reportAnchorDate = AppFormatters.todayIsoDate();
+  PeriodReportSummary? reportSummary;
+  List<OrderRecordModel> reportOrders = [];
+  List<CashTxModel> reportCash = [];
+  bool isLoadingReport = false;
+  String? reportError;
 
   // Location & Daily Market Price State
   String userRegion = 'SOUTH'; // NORTH, CENTRAL, SOUTH, HIGHLANDS
@@ -109,14 +121,16 @@ class BusinessController extends ChangeNotifier {
     sessionNotice = null;
   }
 
+  String _errText(Object e) => e is ApiException ? e.message : e.toString();
+
+  // ==================== KHỞI ĐỘNG & PHIÊN ====================
+
   Future<void> init() async {
     var shouldSyncInBackground = false;
     try {
       final savedTheme = await _tokenStorage.getThemeMode();
       final cachedStore = await _tokenStorage.getStoreConfig();
-      if (cachedStore != null) {
-        storeConfig = cachedStore;
-      }
+      if (cachedStore != null) storeConfig = cachedStore;
       if (savedTheme != null && savedTheme.isNotEmpty) {
         storeConfig = storeConfig.copyWith(themeMode: savedTheme);
       }
@@ -128,38 +142,19 @@ class BusinessController extends ChangeNotifier {
 
       lastLoginIdentifier = await _tokenStorage.getLastIdentifier();
       rememberMePreference = await _tokenStorage.getRememberMe();
-      pendingSyncQueue = await _tokenStorage.getPendingSyncQueue();
+      _allPendingItems = await _tokenStorage.getPendingSyncQueue();
       lastReadMorningReportDate = await _tokenStorage.getLastReadMorningReportDate();
 
-      String? token = await _tokenStorage.getToken();
-      UserModel? cachedUser = await _tokenStorage.getUser();
-
-      if (!kIsWeb) {
-        if (token == null || token.isEmpty) {
-          try {
-            token = await _db.getAuthToken();
-          } catch (_) {}
-        }
-        if (cachedUser == null) {
-          try {
-            cachedUser = await _db.getActiveSessionUser();
-          } catch (_) {}
-        }
-      }
+      final token = await _tokenStorage.getToken();
+      final cachedUser = await _tokenStorage.getUser();
 
       if (token != null && token.isNotEmpty) {
         apiClient.setAccessToken(token);
         if (cachedUser != null) {
           // Mở app tức thì bằng phiên đã lưu, sau đó âm thầm đồng bộ với máy chủ
           currentUser = cachedUser;
-          await _tokenStorage.saveToken(token);
-          await _tokenStorage.saveUser(cachedUser);
-          if (!kIsWeb) {
-            await _loadLocalFallbackCache();
-          }
           shouldSyncInBackground = true;
         } else {
-          // Người dùng nâng cấp từ bản cũ (chỉ có token, chưa có hồ sơ cache)
           try {
             final profile = await authApi.getProfile();
             currentUser = profile;
@@ -170,28 +165,9 @@ class BusinessController extends ChangeNotifier {
               await _clearPersistedSession();
               apiClient.setAccessToken(null);
               currentUser = null;
-            } else if (!kIsWeb) {
-              await _loadLocalFallbackCache();
             }
-          } catch (_) {
-            if (!kIsWeb) {
-              await _loadLocalFallbackCache();
-            }
-          }
+          } catch (_) {}
         }
-      } else if (!kIsWeb && cachedUser != null) {
-        // Phiên ngoại tuyến trên thiết bị khi chưa có token cloud
-        await _loadLocalFallbackCache();
-      }
-
-      for (final c in categories) {
-        expandedNodeKeys.add('cat-${c.id}');
-      }
-      for (final s in suppliers) {
-        expandedNodeKeys.add('sup-${s.id}');
-      }
-      if (households.isNotEmpty && selectedHouseholdId == null) {
-        selectedHouseholdId = households.first.id;
       }
     } catch (_) {
       // Đảm bảo luôn kết thúc khởi tạo an toàn trên mọi nền tảng
@@ -212,30 +188,13 @@ class BusinessController extends ChangeNotifier {
       currentUser = profile;
       await _tokenStorage.saveUser(profile);
       await refreshData();
+      await _autoSyncPending();
     } on ApiException catch (e) {
       if (e.statusCode == 401 && isAuthenticated && !_isLoggingOut) {
         sessionNotice = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
         await logout();
       }
-      // Lỗi mạng / server cold-start (408, 502, 503, 0): giữ nguyên phiên đăng nhập!
-    } catch (_) {
-      // Giữ nguyên phiên đã lưu khi thiết bị đang ngoại tuyến hoặc mạng chập chờn
-    }
-  }
-
-  Future<void> _loadLocalFallbackCache() async {
-    if (kIsWeb) return;
-    try {
-      currentUser ??= await _db.getActiveSessionUser();
-      if (currentUser == null) return;
-      categories = await _db.loadCategories();
-      suppliers = await _db.loadSuppliers();
-      products = await _db.loadProducts();
-      households = await _db.loadHouseholds();
-      orders = await _db.loadOrders();
-      cashTransactions = await _db.loadCashTransactions();
-      final localStore = await _db.loadStoreConfig();
-      storeConfig = localStore.copyWith(themeMode: storeConfig.themeMode);
+      // Lỗi mạng / server cold-start: giữ nguyên phiên đăng nhập
     } catch (_) {}
   }
 
@@ -243,23 +202,26 @@ class BusinessController extends ChangeNotifier {
     await _tokenStorage.clearToken();
     await _tokenStorage.clearUser();
     await _tokenStorage.clearStoreConfig();
-    if (!kIsWeb) {
-      try {
-        await _db.clearAuthSession();
-      } catch (_) {}
-    }
   }
 
-  // ==================== AUTHENTICATION & RECOVERY ====================
+  Future<void> _startSession(UserModel user, String? token, {required bool remember}) async {
+    if (token != null && token.isNotEmpty) {
+      apiClient.setAccessToken(token);
+      if (remember) {
+        await _tokenStorage.saveToken(token);
+        await _tokenStorage.saveUser(user);
+      } else {
+        await _tokenStorage.clearToken();
+        await _tokenStorage.clearUser();
+      }
+    }
+    currentUser = user;
+    sessionNotice = null;
+  }
 
-  String? _recoveryOtp;
-  String? _recoveryIdentifier;
-  String? _recoveryChannel;
-  DateTime? _recoveryOtpExpiry;
+  // ==================== ĐĂNG KÝ / ĐĂNG NHẬP / KHÔI PHỤC ====================
+
   String? _verifiedOtpCode;
-
-  String? get lastRecoveryOtp => _recoveryOtp;
-  String? get lastRecoveryChannel => _recoveryChannel;
 
   Future<String?> registerUser({
     required String fullName,
@@ -278,29 +240,12 @@ class BusinessController extends ChangeNotifier {
         storeName: storeName,
         recoveryChannel: recoveryChannel,
       );
-
-      final registeredUser = res['user'] as UserModel;
-      final token = res['accessToken'] as String?;
-
-      if (token != null && token.isNotEmpty) {
-        apiClient.setAccessToken(token);
-        await _tokenStorage.saveToken(token);
-      }
-      await _tokenStorage.saveUser(registeredUser);
+      await _startSession(res['user'] as UserModel, res['accessToken'] as String?, remember: true);
       await _tokenStorage.saveLastIdentifier(phone.trim());
       await _tokenStorage.saveRememberMe(true);
       lastLoginIdentifier = phone.trim();
       rememberMePreference = true;
 
-      if (!kIsWeb) {
-        try {
-          final hash = SecurityHelper.hashPassword(password);
-          final localUser = registeredUser.copyWith(passwordHash: hash);
-          await _db.upsertUser(localUser, token: token);
-        } catch (_) {}
-      }
-
-      currentUser = registeredUser;
       if (storeName.trim().isNotEmpty) {
         await updateStoreConfig(storeConfig.copyWith(storeName: storeName.trim()));
       }
@@ -308,16 +253,10 @@ class BusinessController extends ChangeNotifier {
       notifyListeners();
       return null;
     } on ApiException catch (e) {
-      // Trường hợp request trước đó đã tạo xong trên Server nhưng client bị timeout
-      if (e.message.contains('đã được sử dụng') ||
-          e.message.contains('đã tồn tại') ||
-          e.statusCode == 409) {
-        try {
-          final loginErr = await loginUser(identifier: phone, password: password);
-          if (loginErr == null) {
-            return null;
-          }
-        } catch (_) {}
+      // Request trước đã tạo xong trên server nhưng client bị timeout → thử đăng nhập
+      if (e.statusCode == 409) {
+        final loginErr = await loginUser(identifier: phone, password: password);
+        if (loginErr == null) return null;
       }
       return e.message;
     } catch (e) {
@@ -331,46 +270,21 @@ class BusinessController extends ChangeNotifier {
     bool rememberMe = true,
   }) async {
     try {
-      final res = await authApi.login(
-        identifier: identifier,
-        password: password,
-      );
-
-      final loggedInUser = res['user'] as UserModel;
-      final token = res['accessToken'] as String?;
-
-      if (token != null && token.isNotEmpty) {
-        apiClient.setAccessToken(token);
-        if (rememberMe) {
-          await _tokenStorage.saveToken(token);
-          await _tokenStorage.saveUser(loggedInUser);
-        } else {
-          await _tokenStorage.clearToken();
-          await _tokenStorage.clearUser();
-        }
-      }
+      final res = await authApi.login(identifier: identifier, password: password);
+      await _startSession(res['user'] as UserModel, res['accessToken'] as String?,
+          remember: rememberMe);
       await _tokenStorage.saveLastIdentifier(identifier.trim());
       await _tokenStorage.saveRememberMe(rememberMe);
       lastLoginIdentifier = identifier.trim();
       rememberMePreference = rememberMe;
 
-      if (!kIsWeb) {
-        try {
-          final hash = SecurityHelper.hashPassword(password);
-          final localUser = loggedInUser.copyWith(passwordHash: hash);
-          await _db.upsertUser(localUser, token: rememberMe ? token : null);
-        } catch (_) {}
-      }
-
-      currentUser = loggedInUser;
-      sessionNotice = null;
       await refreshData();
-
       if (currentUser!.storeName.isNotEmpty &&
           storeConfig.storeName == 'HỘ KINH DOANH CỦA TÔI') {
-        await updateStoreConfig(storeConfig.copyWith(storeName: currentUser!.storeName));
+        storeConfig = storeConfig.copyWith(storeName: currentUser!.storeName);
       }
       notifyListeners();
+      await _autoSyncPending();
       return null;
     } on ApiException catch (e) {
       return e.message;
@@ -379,20 +293,16 @@ class BusinessController extends ChangeNotifier {
     }
   }
 
+  /// Đăng xuất. Hàng đợi offline được giữ lại theo tài khoản để không mất đơn chưa đồng bộ.
   Future<void> logout() async {
     if (_isLoggingOut) return;
     _isLoggingOut = true;
     try {
       await _clearPersistedSession();
-      if (!kIsWeb) {
-        try {
-          await _db.clearAllData();
-        } catch (_) {}
-      }
       apiClient.setAccessToken(null);
       currentUser = null;
 
-      // Xóa sạch toàn bộ dữ liệu nghiệp vụ trong RAM để tránh rò rỉ giữa các tài khoản
+      // Xóa sạch dữ liệu nghiệp vụ trong RAM để tránh rò rỉ giữa các tài khoản
       categories = [];
       suppliers = [];
       products = [];
@@ -401,21 +311,19 @@ class BusinessController extends ChangeNotifier {
       cashTransactions = [];
       posCart = [];
       staffAccounts = [];
-      pendingSyncQueue = [];
-      await _tokenStorage.clearPendingSyncQueue();
+      reportSummary = null;
+      reportOrders = [];
+      reportCash = [];
+      lastCompletedOrder = null;
       _serverFundBalance = null;
 
       selectedCategoryId = null;
       selectedSupplierId = null;
       selectedHouseholdId = null;
       posCategoryFilter = null;
+      posOrderType = 'SALE';
       expandedNodeKeys.clear();
       storeConfig = StoreConfig(themeMode: storeConfig.themeMode);
-
-      _recoveryOtp = null;
-      _recoveryIdentifier = null;
-      _recoveryChannel = null;
-      _recoveryOtpExpiry = null;
       _verifiedOtpCode = null;
       notifyListeners();
     } finally {
@@ -428,89 +336,28 @@ class BusinessController extends ChangeNotifier {
     required String channel,
   }) async {
     try {
-      final res = await authApi.sendRecoveryOtp(
-        identifier: identifier,
-        channel: channel,
-      );
-      _recoveryOtp = res['simulatedOtp'] as String?;
-      _recoveryIdentifier = identifier.trim().toLowerCase();
-      _recoveryChannel = channel;
-      _recoveryOtpExpiry = DateTime.now().add(const Duration(minutes: 5));
-
+      final res = await authApi.sendRecoveryOtp(identifier: identifier, channel: channel);
       return {
         'success': true,
-        'otp': _recoveryOtp ?? '',
+        'otp': res['simulatedOtp'] as String? ?? '',
         'destination': (res['target'] as String?) ?? identifier,
         'message': (res['message'] as String?) ?? '',
       };
-    } on ApiException catch (e) {
-      return {
-        'success': false,
-        'error': e.message,
-      };
-    } catch (_) {
-      if (kIsWeb) {
-        return {
-          'success': false,
-          'error': 'Không thể kết nối máy chủ để gửi mã khôi phục.',
-        };
-      }
-      try {
-        final cleanId = identifier.trim().toLowerCase();
-        final user = await _db.findUserByIdentifier(cleanId);
-        if (user == null) {
-          return {
-            'success': false,
-            'error': 'Nếu tài khoản tồn tại, mã xác thực sẽ được gửi đến kênh đã chọn.',
-          };
-        }
-
-        final randomOtp = (100000 + Random.secure().nextInt(900000)).toString();
-        _recoveryOtp = randomOtp;
-        _recoveryIdentifier = cleanId;
-        _recoveryChannel = channel;
-        _recoveryOtpExpiry = DateTime.now().add(const Duration(minutes: 5));
-
-        final destination = channel == 'email' ? user.email : user.phone;
-        return {
-          'success': true,
-          'otp': randomOtp,
-          'user': user,
-          'channel': channel,
-          'destination': destination,
-        };
-      } catch (e) {
-        return {
-          'success': false,
-          'error': 'Lỗi xử lý yêu cầu khôi phục mật khẩu.',
-        };
-      }
+    } catch (e) {
+      return {'success': false, 'error': _errText(e)};
     }
   }
 
-  Future<bool> verifyRecoveryOtp({
-    required String identifier,
-    required String code,
-  }) async {
+  Future<bool> verifyRecoveryOtp({required String identifier, required String code}) async {
     try {
-      final res = await authApi.verifyRecoveryOtp(
-        identifier: identifier,
-        code: code,
-      );
+      final res = await authApi.verifyRecoveryOtp(identifier: identifier, code: code);
       if (res['success'] == true) {
         _verifiedOtpCode = code.trim();
         return true;
       }
       return false;
-    } on ApiException {
-      return false;
     } catch (_) {
-      if (_recoveryOtp == null || _recoveryOtpExpiry == null) return false;
-      if (DateTime.now().isAfter(_recoveryOtpExpiry!)) return false;
-      if (_recoveryIdentifier != identifier.trim().toLowerCase()) return false;
-      final matched = _recoveryOtp == code.trim();
-      if (matched) _verifiedOtpCode = code.trim();
-      return matched;
+      return false;
     }
   }
 
@@ -519,127 +366,83 @@ class BusinessController extends ChangeNotifier {
     required String newPassword,
     String? code,
   }) async {
-    final cleanId = identifier.trim().toLowerCase();
-    final otpCode = code?.trim() ?? _verifiedOtpCode ?? _recoveryOtp ?? '';
-
     try {
       final res = await authApi.resetPassword(
-        identifier: cleanId,
-        code: otpCode,
+        identifier: identifier.trim().toLowerCase(),
+        code: code?.trim() ?? _verifiedOtpCode ?? '',
         newPassword: newPassword,
       );
       if (res['success'] == true) {
-        if (!kIsWeb) {
-          try {
-            final newHash = SecurityHelper.hashPassword(newPassword);
-            await _db.updatePasswordByIdentifier(cleanId, newHash);
-          } catch (_) {}
-        }
-        _recoveryOtp = null;
-        _recoveryIdentifier = null;
-        _recoveryOtpExpiry = null;
         _verifiedOtpCode = null;
         notifyListeners();
         return true;
       }
-      return false;
-    } on ApiException {
       return false;
     } catch (_) {
       return false;
     }
   }
 
-  // ==================== COMPUTED KPIs ====================
+  // ==================== CHỈ SỐ TỔNG HỢP ====================
 
   int get totalCashBalance {
     if (_serverFundBalance != null) return _serverFundBalance!;
-    int cashIn = 0;
-    int cashOut = 0;
+    var balance = 0;
     for (final tx in cashTransactions) {
-      if (tx.flow == 'IN') {
-        cashIn += tx.amount;
-      } else {
-        cashOut += tx.amount;
-      }
+      balance += tx.flow == 'IN' ? tx.amount : -tx.amount;
     }
-    return cashIn - cashOut;
+    return balance;
   }
 
-  int get totalHouseholdDebt =>
-      households.fold(0, (sum, h) => sum + h.currentDebt);
+  int get totalHouseholdDebt => households.fold(0, (sum, h) => sum + h.currentDebt);
 
-  int get totalContainerOwed =>
-      households.fold(0, (sum, h) => sum + h.containerOwed);
+  int get totalContainerOwed => households.fold(0, (sum, h) => sum + h.containerOwed);
 
-  int get totalSupplierPayable =>
-      suppliers.fold(0, (sum, s) => sum + s.payableDebt);
-
-  /// Danh sách mặt hàng có số lượng tồn kho dưới 10 (cảnh báo nhập hàng)
+  /// Mặt hàng tồn dưới ngưỡng cảnh báo (mặc định 10)
   List<ProductModel> get criticalLowStockProducts =>
-      products.where((p) => p.stockQty < lowStockAlertThreshold).toList()
+      products.where((p) => p.isLowStock).toList()
         ..sort((a, b) => a.stockQty.compareTo(b.stockQty));
 
-  int get outOfStockCount => products.where((p) => p.stockQty <= 0).length;
+  int get outOfStockCount => products.where((p) => p.isOutOfStock).length;
 
   int get totalInventoryCostValue =>
       products.fold(0, (sum, p) => sum + (p.stockQty * p.costPrice).round());
 
-  /// Danh sách mặt hàng sắp hết hạn hoặc đã quá hạn sử dụng (<= 30 ngày)
-  List<ProductModel> get expiringSoonProducts =>
-      products.where((p) => p.isExpiringSoon).toList()
-        ..sort((a, b) => (a.daysUntilExpiry ?? 999).compareTo(b.daysUntilExpiry ?? 999));
+  /// Mặt hàng sắp hết hạn hoặc đã quá hạn sử dụng (<= 30 ngày)
+  List<ProductModel> get expiringSoonProducts => products.where((p) => p.isExpiringSoon).toList()
+    ..sort((a, b) => (a.daysUntilExpiry ?? 999).compareTo(b.daysUntilExpiry ?? 999));
 
-  /// Số bản ghi đang chờ đồng bộ lên máy chủ (do lưu lúc mất mạng)
-  int get pendingSyncCount => pendingSyncQueue.length;
-
-  /// Ngày hôm qua dạng YYYY-MM-DD
-  String get yesterdayIsoDate {
-    final y = nowProvider().subtract(const Duration(days: 1));
-    return '${y.year.toString().padLeft(4, '0')}-'
-        '${y.month.toString().padLeft(2, '0')}-'
-        '${y.day.toString().padLeft(2, '0')}';
-  }
+  String get yesterdayIsoDate =>
+      AppFormatters.toIsoDate(nowProvider().subtract(const Duration(days: 1)));
 
   /// Sau 6h sáng hằng ngày, báo cáo tổng kết ngày hôm trước sẵn sàng
   bool get isMorningReportReady => nowProvider().hour >= 6;
 
-  /// Có thông báo báo cáo 6h sáng chưa đọc hay không
   bool get hasUnreadMorningReport =>
-      isAuthenticated &&
-      isMorningReportReady &&
-      lastReadMorningReportDate != yesterdayIsoDate;
+      isAuthenticated && isMorningReportReady && lastReadMorningReportDate != yesterdayIsoDate;
 
   DailyReportSummary computeDailySummary(String dateIso) {
-    final dayOrders = orders
-        .where((o) => o.dateStr.length >= 10 && o.dateStr.substring(0, 10) == dateIso)
-        .toList();
-    final daySales = dayOrders.where((o) => o.orderType == 'SALE').toList();
-    final dayPurchases = dayOrders.where((o) => o.orderType == 'PURCHASE').toList();
-    final dayCash = cashTransactions
-        .where((c) => c.dateStr.length >= 10 && c.dateStr.substring(0, 10) == dateIso)
-        .toList();
+    bool onDay(String s) => s.length >= 10 && s.substring(0, 10) == dateIso;
+    final daySales = orders.where((o) => o.isSale && onDay(o.dateStr)).toList();
+    final dayPurchases = orders.where((o) => !o.isSale && onDay(o.dateStr)).toList();
+    final dayCash = cashTransactions.where((c) => onDay(c.dateStr)).toList();
+
+    int sumCash(bool Function(CashTxModel) test) =>
+        dayCash.where(test).fold<int>(0, (s, c) => s + c.amount);
 
     final totalRevenue = daySales.fold<int>(0, (s, o) => s + o.totalAmount);
     final totalCogs = daySales.fold<int>(0, (s, o) => s + o.cogs);
-    final grossProfit = totalRevenue - totalCogs;
-    final operatingExpense = dayCash
-        .where((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE')
-        .fold<int>(0, (s, c) => s + c.amount);
-    final netProfit = grossProfit - operatingExpense;
-    final newDebtAmount = daySales.fold<int>(0, (s, o) => s + o.debtAmount);
-    final debtCollectedAmount = dayCash
-        .where((c) => c.flow == 'IN' && c.category == 'DEBT_COLLECTION')
-        .fold<int>(0, (s, c) => s + c.amount);
-    final cashIn = dayCash
-        .where((c) => c.flow == 'IN' && c.method != 'BANK')
-        .fold<int>(0, (s, c) => s + c.amount);
-    final bankIn = dayCash
-        .where((c) => c.flow == 'IN' && c.method == 'BANK')
-        .fold<int>(0, (s, c) => s + c.amount);
-    final cashOut = dayCash
-        .where((c) => c.flow == 'OUT')
-        .fold<int>(0, (s, c) => s + c.amount);
+    final operatingExpense =
+        sumCash((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE');
+
+    // Người bán không xem được sổ quỹ: ước tính tiền thu từ chính các đơn bán trong ngày
+    final hasCashData = dayCash.isNotEmpty || isOwner;
+    final salePaidCash = daySales
+        .where((o) => o.paymentMethod != 'BANK')
+        .fold<int>(0, (s, o) => s + o.paidAmount);
+    final salePaidBank = daySales
+        .where((o) => o.paymentMethod == 'BANK')
+        .fold<int>(0, (s, o) => s + o.paidAmount);
 
     return DailyReportSummary(
       dateIso: dateIso,
@@ -647,14 +450,14 @@ class BusinessController extends ChangeNotifier {
       purchaseOrderCount: dayPurchases.length,
       totalRevenue: totalRevenue,
       totalCogs: totalCogs,
-      grossProfit: grossProfit,
+      grossProfit: totalRevenue - totalCogs,
       operatingExpense: operatingExpense,
-      netProfit: netProfit,
-      newDebtAmount: newDebtAmount,
-      debtCollectedAmount: debtCollectedAmount,
-      cashIn: cashIn,
-      bankIn: bankIn,
-      cashOut: cashOut,
+      netProfit: totalRevenue - totalCogs - operatingExpense,
+      newDebtAmount: daySales.fold<int>(0, (s, o) => s + o.debtAmount),
+      debtCollectedAmount: sumCash((c) => c.flow == 'IN' && c.category == 'DEBT_COLLECTION'),
+      cashIn: hasCashData ? sumCash((c) => c.flow == 'IN' && c.method != 'BANK') : salePaidCash,
+      bankIn: hasCashData ? sumCash((c) => c.flow == 'IN' && c.method == 'BANK') : salePaidBank,
+      cashOut: sumCash((c) => c.flow == 'OUT'),
       totalCurrentHouseholdDebt: totalHouseholdDebt,
     );
   }
@@ -662,7 +465,7 @@ class BusinessController extends ChangeNotifier {
   DailyReportSummary get yesterdayMorningReport => computeDailySummary(yesterdayIsoDate);
 
   DailyReportSummary get todayCashDrawerSummary =>
-      computeDailySummary(AppFormatters.todayIsoDate());
+      computeDailySummary(AppFormatters.toIsoDate(nowProvider()));
 
   Future<void> markMorningReportRead() async {
     lastReadMorningReportDate = yesterdayIsoDate;
@@ -673,57 +476,97 @@ class BusinessController extends ChangeNotifier {
   Future<void> openYesterdayMorningReport() async {
     reportGranularity = 'DAY';
     reportAnchorDate = yesterdayIsoDate;
-    lastReadMorningReportDate = yesterdayIsoDate;
-    await _tokenStorage.saveLastReadMorningReportDate(yesterdayIsoDate);
-    notifyListeners();
+    await markMorningReportRead();
+    await loadReportPeriod();
   }
 
-  bool _isNetworkOrServerOfflineError(ApiException e) {
-    return e.statusCode == 0 || e.statusCode == 408 || e.statusCode >= 502;
+  // ==================== HÀNG ĐỢI OFFLINE ====================
+
+  String get _userKey => currentUser == null ? '' : '${currentUser!.id}';
+
+  /// Bản ghi chờ đồng bộ của tài khoản đang đăng nhập
+  List<Map<String, dynamic>> get pendingSyncQueue =>
+      _allPendingItems.where((i) => (i['userKey'] ?? '') == _userKey).toList();
+
+  int get pendingSyncCount => pendingSyncQueue.length;
+
+  /// Mã định danh ngẫu nhiên (UUID v4) dùng làm khóa chống ghi trùng đơn
+  static String generateClientUuid() {
+    final rnd = Random.secure();
+    final bytes = List<int>.generate(16, (_) => rnd.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+        '${hex.substring(16, 20)}-${hex.substring(20)}';
   }
+
+  /// Mất kết nối hoàn toàn (an toàn để xếp hàng mọi loại phiếu)
+  bool _isNoConnection(ApiException e) => e.statusCode == 0;
+
+  /// Có thể máy chủ đã nhận nhưng phản hồi lỗi (timeout / cold start). Chỉ an toàn
+  /// để gửi lại với thao tác có khóa chống trùng (đơn hàng).
+  bool _isAmbiguousServerError(ApiException e) =>
+      e.statusCode == 408 || e.statusCode >= 502;
+
+  Future<void> _persistQueue() => _tokenStorage.savePendingSyncQueue(_allPendingItems);
 
   Future<void> _enqueuePendingSync({
     required String type,
     required String summary,
     required Map<String, dynamic> payload,
+    String? clientUuid,
   }) async {
-    pendingSyncQueue.add({
-      'id': '${DateTime.now().millisecondsSinceEpoch}_${pendingSyncQueue.length}',
+    _allPendingItems.add({
+      'id': clientUuid ?? generateClientUuid(),
+      'userKey': _userKey,
       'type': type,
       'summary': summary,
       'createdAt': DateTime.now().toIso8601String(),
       'payload': payload,
     });
-    await _tokenStorage.savePendingSyncQueue(pendingSyncQueue);
+    await _persistQueue();
     notifyListeners();
   }
 
-  /// Đồng bộ toàn bộ bản ghi đang chờ lên máy chủ khi người dùng bấm "Đồng bộ ngay"
-  Future<({int synced, int failed, String? error})> syncPendingQueue() async {
-    if (isSyncingPending || pendingSyncQueue.isEmpty) {
-      return (synced: 0, failed: 0, error: null);
+  /// Bỏ một bản ghi lỗi khỏi hàng đợi (VD: mặt hàng đã bị xóa)
+  Future<void> discardPendingItem(String id) async {
+    _allPendingItems.removeWhere((i) => i['id'] == id && (i['userKey'] ?? '') == _userKey);
+    await _persistQueue();
+    notifyListeners();
+  }
+
+  Future<void> _autoSyncPending() async {
+    if (pendingSyncCount > 0 && !isSyncingPending) {
+      await syncPendingQueue();
     }
+  }
+
+  /// Gửi lại các bản ghi đang chờ lên máy chủ
+  Future<SyncResult> syncPendingQueue() async {
+    final mine = pendingSyncQueue;
+    if (isSyncingPending || mine.isEmpty) return (synced: 0, failed: 0, error: null);
     isSyncingPending = true;
     notifyListeners();
 
-    int synced = 0;
-    int failed = 0;
+    var synced = 0;
+    var failed = 0;
     String? lastErr;
-    final remaining = <Map<String, dynamic>>[];
+    final doneIds = <String>{};
 
     try {
-      for (final item in List<Map<String, dynamic>>.from(pendingSyncQueue)) {
+      for (final item in mine) {
         final type = item['type'] as String? ?? '';
         final payload = Map<String, dynamic>.from(item['payload'] as Map? ?? {});
         try {
           if (type == 'ORDER_CHECKOUT') {
-            final rawItems = (payload['items'] as List? ?? [])
-                .whereType<Map>()
-                .map((m) => Map<String, dynamic>.from(m))
-                .toList();
             await orderApi.checkout(
               orderType: payload['orderType'] as String? ?? 'SALE',
-              items: rawItems,
+              items: (payload['items'] as List? ?? [])
+                  .whereType<Map>()
+                  .map((m) => Map<String, dynamic>.from(m))
+                  .toList(),
+              clientUuid: payload['clientUuid'] as String? ?? item['id'] as String,
               discount: (payload['discount'] as num?)?.toInt() ?? 0,
               paidAmount: (payload['paidAmount'] as num?)?.toInt() ?? 0,
               paymentMethod: payload['paymentMethod'] as String? ?? 'CASH',
@@ -734,7 +577,6 @@ class BusinessController extends ChangeNotifier {
               note: payload['note'] as String? ?? '',
               dateStr: payload['dateStr'] as String?,
             );
-            synced++;
           } else if (type == 'SUPPLIER_DEBT_PAY') {
             await catalogApi.paySupplierDebt(
               (payload['supplierId'] as num).toInt(),
@@ -742,7 +584,6 @@ class BusinessController extends ChangeNotifier {
               note: payload['note'] as String? ?? '',
               paymentMethod: payload['paymentMethod'] as String? ?? 'CASH',
             );
-            synced++;
           } else if (type == 'MANUAL_CASH') {
             await cashflowApi.createCashTransaction(CashTxModel(
               id: 0,
@@ -753,33 +594,29 @@ class BusinessController extends ChangeNotifier {
               amount: (payload['amount'] as num?)?.toInt() ?? 0,
               note: payload['note'] as String? ?? '',
             ));
-            synced++;
           }
-        } on ApiException catch (e) {
-          failed++;
-          lastErr = e.message;
-          remaining.add(item);
+          synced++;
+          doneIds.add(item['id'] as String);
         } catch (e) {
           failed++;
-          lastErr = e.toString();
-          remaining.add(item);
+          lastErr = _errText(e);
+          item['lastError'] = lastErr;
+          // Mất mạng giữa chừng: dừng, giữ nguyên thứ tự để lần sau gửi tiếp
+          if (e is ApiException && (_isNoConnection(e) || _isAmbiguousServerError(e))) break;
         }
       }
 
-      pendingSyncQueue = remaining;
-      await _tokenStorage.savePendingSyncQueue(pendingSyncQueue);
-      if (synced > 0) {
-        await refreshData();
-      }
+      _allPendingItems.removeWhere((i) => doneIds.contains(i['id']));
+      await _persistQueue();
     } finally {
       isSyncingPending = false;
       notifyListeners();
     }
-
+    if (synced > 0) await refreshData();
     return (synced: synced, failed: failed, error: lastErr);
   }
 
-  /// Tổng số thông báo chưa đọc (tồn < 10 + sắp hết HSD + giá thị trường + báo cáo 6h sáng + chưa đồng bộ)
+  /// Tổng số thông báo chưa đọc
   int get totalAlertCount =>
       criticalLowStockProducts.length +
       expiringSoonProducts.length +
@@ -793,17 +630,20 @@ class BusinessController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ==================== ĐƠN HÀNG ====================
+
   Future<String?> cancelOrder(int orderId) async {
     try {
       await orderApi.cancelOrder(orderId);
       await refreshData();
+      if (reportSummary != null || reportOrders.isNotEmpty) await loadReportPeriod();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi hủy đơn hàng: $e';
+      return _errText(e);
     }
   }
+
+  // ==================== NHÂN VIÊN ====================
 
   Future<void> loadStaffAccounts() async {
     if (!isOwner) return;
@@ -819,18 +659,13 @@ class BusinessController extends ChangeNotifier {
     required String password,
   }) async {
     try {
-      final created = await authApi.createStaff(
-        fullName: fullName,
-        phone: phone,
-        password: password,
-      );
+      final created =
+          await authApi.createStaff(fullName: fullName, phone: phone, password: password);
       staffAccounts.insert(0, created);
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi tạo tài khoản nhân viên: $e';
+      return _errText(e);
     }
   }
 
@@ -840,12 +675,12 @@ class BusinessController extends ChangeNotifier {
       staffAccounts.removeWhere((s) => s.id == staffId);
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi thu hồi tài khoản nhân viên: $e';
+      return _errText(e);
     }
   }
+
+  // ==================== GIÁ THỊ TRƯỜNG ====================
 
   void markMarketAlertRead() {
     if (!marketAlertRead) {
@@ -859,14 +694,11 @@ class BusinessController extends ChangeNotifier {
     locationErrorMessage = null;
     notifyListeners();
 
-    final result = await locationService.detectUserLocation(
-      requestPermission: requestPermission,
-    );
+    final result = await locationService.detectUserLocation(requestPermission: requestPermission);
     locationPermissionGranted = result.granted;
     if (result.granted) {
       userRegion = result.region;
       userProvince = result.province;
-      locationErrorMessage = null;
     } else {
       locationErrorMessage = result.errorMessage;
     }
@@ -879,13 +711,12 @@ class BusinessController extends ChangeNotifier {
   Future<void> selectManualRegion(String region, {String? province}) async {
     userRegion = region;
     userProvince = province ??
-        (region == 'NORTH'
-            ? 'Hà Nội'
-            : region == 'CENTRAL'
-                ? 'Đà Nẵng'
-                : region == 'HIGHLANDS'
-                    ? 'Đắk Lắk'
-                    : 'TP. Hồ Chí Minh');
+        switch (region) {
+          'NORTH' => 'Hà Nội',
+          'CENTRAL' => 'Đà Nẵng',
+          'HIGHLANDS' => 'Đắk Lắk',
+          _ => 'TP. Hồ Chí Minh',
+        };
     locationErrorMessage = null;
     marketAlertRead = false;
     notifyListeners();
@@ -897,38 +728,23 @@ class BusinessController extends ChangeNotifier {
     marketPriceErrorMessage = null;
     notifyListeners();
     try {
-      final feed = await marketPriceApi.getDailyPrices(
-        region: userRegion,
-        province: userProvince,
-      );
+      final feed = await marketPriceApi.getDailyPrices(region: userRegion, province: userProvince);
       if (marketPriceFeed?.updatedDate != feed.updatedDate ||
           marketPriceFeed?.region != feed.region) {
         marketAlertRead = false;
       }
       marketPriceFeed = feed;
-    } on ApiException catch (e) {
-      marketPriceErrorMessage = e.message;
     } catch (e) {
-      marketPriceErrorMessage = 'Không thể tải giá thị trường lúc này: $e';
+      marketPriceErrorMessage = e is ApiException
+          ? e.message
+          : 'Không thể tải giá thị trường lúc này: $e';
     } finally {
       isLoadingMarketPrices = false;
       notifyListeners();
     }
   }
 
-  // ==================== TREE & FILTER HELPERS ====================
-
-  int getRootCategoryId(int catId) {
-    CategoryNode? curr = categories.where((c) => c.id == catId).firstOrNull;
-    int guard = 0;
-    while (curr != null && curr.parentId != null && guard < 20) {
-      final parent = categories.where((c) => c.id == curr!.parentId).firstOrNull;
-      if (parent == null) break;
-      curr = parent;
-      guard++;
-    }
-    return curr?.id ?? catId;
-  }
+  // ==================== CÂY DANH MỤC & BỘ LỌC ====================
 
   List<int> getCategorySubtreeIds(int? rootId) {
     if (rootId == null) return [];
@@ -938,17 +754,16 @@ class BusinessController extends ChangeNotifier {
       final curr = queue.removeAt(0);
       if (!result.contains(curr)) {
         result.add(curr);
-        final children = categories.where((c) => c.parentId == curr).map((c) => c.id);
-        queue.addAll(children);
+        queue.addAll(categories.where((c) => c.parentId == curr).map((c) => c.id));
       }
     }
     return result;
   }
 
   String getCategoryDepthLabel(CategoryNode cat) {
-    int depth = 0;
+    var depth = 0;
     CategoryNode? curr = cat;
-    int guard = 0;
+    var guard = 0;
     while (curr?.parentId != null && guard < 10) {
       depth++;
       curr = categories.where((c) => c.id == curr!.parentId).firstOrNull;
@@ -958,11 +773,7 @@ class BusinessController extends ChangeNotifier {
   }
 
   void toggleNodeExpand(String key) {
-    if (expandedNodeKeys.contains(key)) {
-      expandedNodeKeys.remove(key);
-    } else {
-      expandedNodeKeys.add(key);
-    }
+    if (!expandedNodeKeys.remove(key)) expandedNodeKeys.add(key);
     notifyListeners();
   }
 
@@ -974,7 +785,6 @@ class BusinessController extends ChangeNotifier {
 
   void setTreeMode(String mode) {
     treeMode = mode;
-    // Xóa bộ lọc cũ không tương thích khi chuyển chế độ xem cây
     selectedCategoryId = null;
     selectedSupplierId = null;
     notifyListeners();
@@ -985,72 +795,144 @@ class BusinessController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ==================== BÁO CÁO THEO KỲ ====================
+
   void setReportGranularity(String gran) {
     reportGranularity = gran;
     notifyListeners();
+    loadReportPeriod();
   }
 
   void setReportAnchorDate(String isoDate) {
     reportAnchorDate = isoDate;
     notifyListeners();
+    loadReportPeriod();
   }
 
-  // ==================== THEME & STORE SETTINGS ====================
-
-  ThemeMode get themeMode {
-    switch (storeConfig.themeMode) {
-      case 'light':
-        return ThemeMode.light;
-      case 'dark':
-        return ThemeMode.dark;
-      case 'system':
+  /// Khoảng ngày [start, end] (bao gồm) của kỳ báo cáo hiện tại
+  static ({String start, String end}) periodRange(String granularity, String anchorIso) {
+    final a = DateTime.tryParse(anchorIso) ?? DateTime.now();
+    final day = DateTime(a.year, a.month, a.day);
+    switch (granularity) {
+      case 'WEEK':
+        final monday = day.subtract(Duration(days: day.weekday - 1));
+        return (
+          start: AppFormatters.toIsoDate(monday),
+          end: AppFormatters.toIsoDate(monday.add(const Duration(days: 6))),
+        );
+      case 'MONTH':
+        return (
+          start: AppFormatters.toIsoDate(DateTime(a.year, a.month, 1)),
+          end: AppFormatters.toIsoDate(DateTime(a.year, a.month + 1, 0)),
+        );
+      case 'YEAR':
+        return (
+          start: AppFormatters.toIsoDate(DateTime(a.year, 1, 1)),
+          end: AppFormatters.toIsoDate(DateTime(a.year, 12, 31)),
+        );
+      case 'DAY':
       default:
-        return ThemeMode.system;
+        final iso = AppFormatters.toIsoDate(day);
+        return (start: iso, end: iso);
     }
   }
 
-  Future<void> setThemeMode(ThemeMode mode) async {
-    String modeStr = 'system';
-    if (mode == ThemeMode.light) modeStr = 'light';
-    if (mode == ThemeMode.dark) modeStr = 'dark';
+  /// Tải số liệu kỳ báo cáo từ máy chủ (tổng hợp toàn bộ dữ liệu, không giới hạn 200 bản ghi)
+  Future<void> loadReportPeriod() async {
+    if (!isAuthenticated) return;
+    final range = periodRange(reportGranularity, reportAnchorDate);
+    isLoadingReport = true;
+    reportError = null;
+    notifyListeners();
+    try {
+      final futures = <Future>[
+        orderApi
+            .getOrders(startDate: range.start, endDate: range.end, limit: 500)
+            .then((v) => reportOrders = v),
+      ];
+      if (isOwner) {
+        futures.add(cashflowApi
+            .getPeriodSummary(startDate: range.start, endDate: range.end)
+            .then((v) => reportSummary = v));
+        futures.add(cashflowApi
+            .getCashTransactions(startDate: range.start, endDate: range.end, limit: 500)
+            .then((v) => reportCash = v));
+      } else {
+        reportSummary = null;
+        reportCash = [];
+      }
+      await Future.wait(futures);
+    } catch (e) {
+      reportError = _errText(e);
+    } finally {
+      isLoadingReport = false;
+      notifyListeners();
+    }
+  }
 
+  /// Chốt két cuối ca: ghi phiếu điều chỉnh nếu tiền đếm được lệch với hệ thống
+  Future<({CloseDrawerResult? result, String? error})> closeCashDrawer({
+    required int countedCash,
+    String? note,
+  }) async {
+    try {
+      final result = await cashflowApi.closeDrawer(countedCash: countedCash, note: note);
+      await refreshData();
+      return (result: result, error: null);
+    } catch (e) {
+      return (result: null, error: _errText(e));
+    }
+  }
+
+  // ==================== GIAO DIỆN & CÀI ĐẶT CỬA HÀNG ====================
+
+  ThemeMode get themeMode => switch (storeConfig.themeMode) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    final modeStr = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      _ => 'system',
+    };
+    storeConfig = storeConfig.copyWith(themeMode: modeStr);
     await _tokenStorage.saveThemeMode(modeStr);
-    final updated = storeConfig.copyWith(themeMode: modeStr);
-    await updateStoreConfig(updated);
+    notifyListeners();
   }
 
   Future<void> toggleThemeMode() async {
-    if (themeMode == ThemeMode.system) {
-      await setThemeMode(ThemeMode.light);
-    } else if (themeMode == ThemeMode.light) {
-      await setThemeMode(ThemeMode.dark);
-    } else {
-      await setThemeMode(ThemeMode.system);
-    }
+    await setThemeMode(switch (themeMode) {
+      ThemeMode.system => ThemeMode.light,
+      ThemeMode.light => ThemeMode.dark,
+      _ => ThemeMode.system,
+    });
   }
 
+  /// Lưu cài đặt cửa hàng (tên, ngân hàng nhận VietQR). Chỉ Chủ hộ được thay đổi.
   Future<String?> updateStoreConfig(StoreConfig newConfig) async {
+    if (isAuthenticated && !isOwner) {
+      return 'Chỉ Chủ hộ mới được thay đổi cài đặt cửa hàng.';
+    }
     storeConfig = newConfig;
     await _tokenStorage.saveThemeMode(newConfig.themeMode);
     String? err;
     if (isAuthenticated) {
       try {
         final updated = await settingsApi.updateSettings(newConfig);
-        storeConfig = updated;
-      } on ApiException catch (e) {
-        err = e.message;
-      } catch (_) {}
-    }
-    if (!kIsWeb) {
-      try {
-        await _db.saveStoreConfig(storeConfig);
-      } catch (_) {}
+        storeConfig = updated.copyWith(themeMode: newConfig.themeMode);
+        await _tokenStorage.saveStoreConfig(storeConfig);
+      } catch (e) {
+        err = _errText(e);
+      }
     }
     notifyListeners();
     return err;
   }
 
-  // ==================== CATEGORY CRUD (ONLINE-FIRST) ====================
+  // ==================== DANH MỤC ====================
 
   Future<String?> saveCategory({
     int? editId,
@@ -1069,32 +951,16 @@ class BusinessController extends ChangeNotifier {
         );
         final idx = categories.indexWhere((c) => c.id == editId);
         if (idx != -1) categories[idx] = updated;
-        if (!kIsWeb) {
-          try {
-            await _db.upsertCategory(updated);
-          } catch (_) {}
-        }
       } else {
-        final created = await catalogApi.createCategory(
-          name: name,
-          icon: icon,
-          parentId: parentId,
-        );
+        final created = await catalogApi.createCategory(name: name, icon: icon, parentId: parentId);
         categories.add(created);
         expandedNodeKeys.add('cat-${created.id}');
         if (parentId != null) expandedNodeKeys.add('cat-$parentId');
-        if (!kIsWeb) {
-          try {
-            await _db.upsertCategory(created);
-          } catch (_) {}
-        }
       }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi lưu danh mục: $e';
+      return _errText(e);
     }
   }
 
@@ -1103,40 +969,30 @@ class BusinessController extends ChangeNotifier {
       await catalogApi.deleteCategory(categoryId);
       final subtreeIds = getCategorySubtreeIds(categoryId);
       categories.removeWhere((c) => subtreeIds.contains(c.id));
-      products.removeWhere((p) => subtreeIds.contains(p.categoryId));
-      for (int i = 0; i < suppliers.length; i++) {
+      for (var i = 0; i < suppliers.length; i++) {
         suppliers[i] = suppliers[i].copyWith(
-          categoryIds: suppliers[i]
-              .categoryIds
-              .where((cid) => !subtreeIds.contains(cid))
-              .toList(),
+          categoryIds: suppliers[i].categoryIds.where((cid) => !subtreeIds.contains(cid)).toList(),
         );
       }
       if (selectedCategoryId != null && subtreeIds.contains(selectedCategoryId)) {
         selectedCategoryId = null;
       }
-      if (!kIsWeb) {
-        try {
-          await _db.deleteCategorySubtree(subtreeIds);
-        } catch (_) {}
-      }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Không thể xóa danh mục: $e';
+      return _errText(e);
     }
   }
 
-  // ==================== SUPPLIER CRUD (ONLINE-FIRST) ====================
+  // ==================== NHÀ CUNG CẤP ====================
 
+  /// [payableDebt] chỉ dùng làm nợ đầu kỳ khi tạo mới; khi sửa công nợ không đổi.
   Future<String?> saveSupplier({
     int? editId,
     required String name,
     required String phone,
     required String address,
-    required int payableDebt,
+    int payableDebt = 0,
     required List<int> categoryIds,
   }) async {
     try {
@@ -1146,16 +1002,10 @@ class BusinessController extends ChangeNotifier {
           name: name,
           phone: phone,
           address: address,
-          payableDebt: payableDebt,
           categoryIds: categoryIds,
         );
         final idx = suppliers.indexWhere((s) => s.id == editId);
         if (idx != -1) suppliers[idx] = updated;
-        if (!kIsWeb) {
-          try {
-            await _db.upsertSupplier(updated);
-          } catch (_) {}
-        }
       } else {
         final created = await catalogApi.createSupplier(
           name: name,
@@ -1166,18 +1016,11 @@ class BusinessController extends ChangeNotifier {
         );
         suppliers.add(created);
         expandedNodeKeys.add('sup-${created.id}');
-        if (!kIsWeb) {
-          try {
-            await _db.upsertSupplier(created);
-          } catch (_) {}
-        }
       }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi lưu nhà cung cấp: $e';
+      return _errText(e);
     }
   }
 
@@ -1186,8 +1029,7 @@ class BusinessController extends ChangeNotifier {
       await catalogApi.deleteSupplier(supplierId);
       suppliers.removeWhere((s) => s.id == supplierId);
       if (selectedSupplierId == supplierId) selectedSupplierId = null;
-      // Gỡ liên kết nhà cung cấp đã xóa trên các sản phẩm trong RAM
-      for (int i = 0; i < products.length; i++) {
+      for (var i = 0; i < products.length; i++) {
         final p = products[i];
         if (p.primarySupplierId == supplierId || p.supplierIds.contains(supplierId)) {
           products[i] = p.copyWith(
@@ -1196,21 +1038,24 @@ class BusinessController extends ChangeNotifier {
           );
         }
       }
-      if (!kIsWeb) {
-        try {
-          await _db.deleteSupplier(supplierId);
-        } catch (_) {}
-      }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Không thể xóa nhà cung cấp: $e';
+      return _errText(e);
     }
   }
 
-  // ==================== PRODUCT CRUD (ONLINE-FIRST) ====================
+  Future<({List<SupplierLedgerEntry> entries, String? error})> loadSupplierLedger(
+    int supplierId,
+  ) async {
+    try {
+      return (entries: await catalogApi.getSupplierLedger(supplierId), error: null);
+    } catch (e) {
+      return (entries: <SupplierLedgerEntry>[], error: _errText(e));
+    }
+  }
+
+  // ==================== MẶT HÀNG ====================
 
   Future<String?> saveProduct({
     int? editId,
@@ -1229,20 +1074,15 @@ class BusinessController extends ChangeNotifier {
     required int packPrice,
     required bool trackReturnableShell,
     required String specNote,
-    String? imagePath,
     String? expiryDate,
   }) async {
     try {
-      int resolvedCatId = categoryId;
+      var resolvedCatId = categoryId;
       if (resolvedCatId <= 0 || !categories.any((c) => c.id == resolvedCatId)) {
         if (categories.isNotEmpty) {
           resolvedCatId = categories.first.id;
         } else {
-          // Tạo danh mục mặc định trên server trước để đảm bảo khóa ngoại hợp lệ
-          final autoCat = await catalogApi.createCategory(
-            name: 'Danh mục chung',
-            icon: '📦',
-          );
+          final autoCat = await catalogApi.createCategory(name: 'Danh mục chung', icon: '📦');
           categories.add(autoCat);
           expandedNodeKeys.add('cat-${autoCat.id}');
           resolvedCatId = autoCat.id;
@@ -1270,13 +1110,11 @@ class BusinessController extends ChangeNotifier {
         packPrice: cleanPackName.isNotEmpty ? packPrice : 0,
         trackReturnableShell: trackReturnableShell,
         specNote: specNote.trim(),
-        imagePath: imagePath,
         expiryDate: (expiryDate == null || expiryDate.trim().isEmpty) ? null : expiryDate.trim(),
       );
 
-      ProductModel saved;
       if (editId != null) {
-        saved = await productApi.updateProduct(editId, model);
+        final saved = await productApi.updateProduct(editId, model);
         final idx = products.indexWhere((p) => p.id == editId);
         if (idx != -1) {
           products[idx] = saved;
@@ -1284,10 +1122,9 @@ class BusinessController extends ChangeNotifier {
           products.insert(0, saved);
         }
       } else {
-        saved = await productApi.createProduct(model);
+        final saved = await productApi.createProduct(model);
         products.insert(0, saved);
-
-        // Nếu bộ lọc cây hiện tại sẽ ẩn mất sản phẩm vừa tạo, tự động bỏ lọc để người dùng thấy ngay
+        // Bỏ bộ lọc cây nếu nó sẽ ẩn mất sản phẩm vừa tạo
         if (selectedCategoryId != null &&
             !getCategorySubtreeIds(selectedCategoryId).contains(saved.categoryId)) {
           selectedCategoryId = null;
@@ -1299,28 +1136,17 @@ class BusinessController extends ChangeNotifier {
         }
       }
 
-      // Đồng bộ liên kết danh mục của NCC trong RAM
-      for (int i = 0; i < suppliers.length; i++) {
+      for (var i = 0; i < suppliers.length; i++) {
         if (mergedSups.contains(suppliers[i].id) &&
             !suppliers[i].categoryIds.contains(resolvedCatId)) {
-          suppliers[i] = suppliers[i].copyWith(
-            categoryIds: [...suppliers[i].categoryIds, resolvedCatId],
-          );
+          suppliers[i] =
+              suppliers[i].copyWith(categoryIds: [...suppliers[i].categoryIds, resolvedCatId]);
         }
       }
-
-      if (!kIsWeb) {
-        try {
-          await _db.upsertProduct(saved);
-        } catch (_) {}
-      }
-
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi lưu mặt hàng: $e';
+      return _errText(e);
     }
   }
 
@@ -1329,41 +1155,54 @@ class BusinessController extends ChangeNotifier {
       await productApi.deleteProduct(productId);
       products.removeWhere((p) => p.id == productId);
       posCart.removeWhere((item) => item.product.id == productId);
-      if (!kIsWeb) {
-        try {
-          await _db.deleteProduct(productId);
-        } catch (_) {}
-      }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Không thể xóa mặt hàng: $e';
+      return _errText(e);
     }
   }
 
-  // ==================== POS OPERATIONS ====================
+  /// Kiểm kê / hao hụt (không dùng để nhập hàng: nhập hàng phải qua POS "Nhập kho" để có giá vốn)
+  Future<String?> adjustProductStock(
+    int productId, {
+    required String operation, // 'ADD', 'SUBTRACT', 'SET'
+    required double quantity,
+    required String reason,
+    String? note,
+  }) async {
+    try {
+      await productApi.adjustStock(
+        productId,
+        operation: operation,
+        quantity: max(0.0, quantity),
+        reason: reason,
+        note: note,
+      );
+      await refreshData();
+      return null;
+    } catch (e) {
+      return _errText(e);
+    }
+  }
+
+  // ==================== BÁN HÀNG / NHẬP KHO (POS) ====================
 
   void setPosOrderType(String type) {
-    posOrderType = type;
-    posCart = posCart.map((item) {
-      final p = item.product;
-      final price = _resolveUnitPrice(p, item.usePackUnit, type);
-      return item.copyWith(customUnitPrice: price);
-    }).toList();
+    // Người bán chỉ được bán hàng
+    posOrderType = isOwner ? type : 'SALE';
+    posCart = posCart
+        .map((item) => item.copyWith(
+            customUnitPrice: _resolveUnitPrice(item.product, item.usePackUnit, posOrderType)))
+        .toList();
     notifyListeners();
   }
 
   int _resolveUnitPrice(ProductModel p, bool usePack, String orderType) {
     if (orderType == 'SALE') {
-      if (usePack) {
-        return p.packPrice > 0 ? p.packPrice : (p.retailPrice * p.packRate).round();
-      }
+      if (usePack) return p.packPrice > 0 ? p.packPrice : (p.retailPrice * p.packRate).round();
       return p.retailPrice;
-    } else {
-      return usePack ? (p.costPrice * p.packRate).round() : p.costPrice;
     }
+    return usePack ? (p.costPrice * p.packRate).round() : p.costPrice;
   }
 
   void addProductToCart(ProductModel product, {bool? forcePackUnit}) {
@@ -1371,14 +1210,12 @@ class BusinessController extends ChangeNotifier {
     if (idx != -1) {
       posCart[idx] = posCart[idx].copyWith(qty: posCart[idx].qty + 1);
     } else {
-      final usePack = forcePackUnit ?? false;
-      final effectiveUsePack = usePack && product.hasPackUnit;
-      final price = _resolveUnitPrice(product, effectiveUsePack, posOrderType);
+      final usePack = (forcePackUnit ?? false) && product.hasPackUnit;
       posCart.add(CartItemModel(
         product: product,
-        usePackUnit: effectiveUsePack,
+        usePackUnit: usePack,
         qty: 1,
-        customUnitPrice: price,
+        customUnitPrice: _resolveUnitPrice(product, usePack, posOrderType),
       ));
     }
     notifyListeners();
@@ -1392,15 +1229,11 @@ class BusinessController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    int nextPrice = customUnitPrice ?? curr.customUnitPrice;
+    var nextPrice = customUnitPrice ?? curr.customUnitPrice;
     if (usePackUnit != null && usePackUnit != curr.usePackUnit) {
       nextPrice = _resolveUnitPrice(curr.product, usePackUnit, posOrderType);
     }
-    posCart[index] = curr.copyWith(
-      usePackUnit: usePackUnit,
-      qty: qty,
-      customUnitPrice: nextPrice,
-    );
+    posCart[index] = curr.copyWith(usePackUnit: usePackUnit, qty: qty, customUnitPrice: nextPrice);
     notifyListeners();
   }
 
@@ -1423,75 +1256,75 @@ class BusinessController extends ChangeNotifier {
     String note = '',
   }) async {
     if (posCart.isEmpty) return 'Giỏ hàng đang trống.';
+    if (posOrderType == 'PURCHASE' && !isOwner) {
+      return 'Chỉ Chủ hộ mới được nhập kho.';
+    }
 
     final isSale = posOrderType == 'SALE';
     final clampedDiscount = discount.clamp(0, posSubtotal);
     final finalTotal = max(0, posSubtotal - clampedDiscount);
     final paid = paidAmount.clamp(0, finalTotal);
+    final clientUuid = generateClientUuid();
 
-    try {
-      final itemsPayload = posCart
+    final payload = <String, dynamic>{
+      'orderType': posOrderType,
+      'items': posCart
           .map((item) => {
                 'productId': item.product.id,
                 'quantity': item.qty,
                 'isPack': item.usePackUnit,
                 'price': item.customUnitPrice,
               })
-          .toList();
+          .toList(),
+      'clientUuid': clientUuid,
+      'discount': clampedDiscount,
+      'paidAmount': paid,
+      'paymentMethod': paymentMethod,
+      'householdId': isSale ? householdId : null,
+      'buyerMemberName': isSale ? buyerMemberName : null,
+      'supplierId': isSale ? null : supplierId,
+      'containerOwedDelta': isSale ? containerOwedDelta : 0,
+      'note': note,
+      'dateStr': dateStr,
+    };
 
-      await orderApi.checkout(
+    try {
+      final result = await orderApi.checkout(
         orderType: posOrderType,
-        items: itemsPayload,
+        items: List<Map<String, dynamic>>.from(payload['items'] as List),
+        clientUuid: clientUuid,
         discount: clampedDiscount,
         paidAmount: paid,
         paymentMethod: paymentMethod,
-        householdId: isSale ? householdId : null,
-        buyerMemberName: isSale ? buyerMemberName : null,
-        supplierId: isSale ? null : supplierId,
-        containerOwedDelta: isSale ? containerOwedDelta : 0,
+        householdId: payload['householdId'] as int?,
+        buyerMemberName: payload['buyerMemberName'] as String?,
+        supplierId: payload['supplierId'] as int?,
+        containerOwedDelta: payload['containerOwedDelta'] as int,
         note: note,
         dateStr: dateStr,
       );
 
       lastOfflineQueuedNotice = null;
+      lastCompletedOrder = result.order;
       posCart.clear();
-      // Đồng bộ lại toàn bộ tồn kho, công nợ, đơn hàng, dòng tiền chuẩn từ server
       await refreshData();
       if (isSale && householdId != null && householdId > 0) {
         await loadHouseholdLedger(householdId);
       }
       return null;
     } on ApiException catch (e) {
-      if (_isNetworkOrServerOfflineError(e)) {
-        final itemsPayload = posCart
-            .map((item) => {
-                  'productId': item.product.id,
-                  'quantity': item.qty,
-                  'isPack': item.usePackUnit,
-                  'price': item.customUnitPrice,
-                })
-            .toList();
+      // Đơn có clientUuid nên gửi lại an toàn, máy chủ sẽ không tạo trùng
+      if (_isNoConnection(e) || _isAmbiguousServerError(e)) {
         await _enqueuePendingSync(
           type: 'ORDER_CHECKOUT',
-          summary:
-              '${isSale ? "Đơn bán" : "Phiếu nhập"} (${AppFormatters.formatVnd(finalTotal)})',
-          payload: {
-            'orderType': posOrderType,
-            'items': itemsPayload,
-            'discount': clampedDiscount,
-            'paidAmount': paid,
-            'paymentMethod': paymentMethod,
-            'householdId': isSale ? householdId : null,
-            'buyerMemberName': isSale ? buyerMemberName : null,
-            'supplierId': isSale ? null : supplierId,
-            'containerOwedDelta': isSale ? containerOwedDelta : 0,
-            'note': note,
-            'dateStr': dateStr,
-          },
+          clientUuid: clientUuid,
+          summary: '${isSale ? "Đơn bán" : "Phiếu nhập"} (${AppFormatters.formatVnd(finalTotal)})',
+          payload: payload,
         );
         posCart.clear();
+        lastCompletedOrder = null;
         lastOfflineQueuedNotice =
-            'Mất mạng: Đã lưu tạm đơn (${AppFormatters.formatVnd(finalTotal)}) vào hàng đợi đồng bộ.';
+            'Chưa kết nối được máy chủ: đã lưu tạm đơn (${AppFormatters.formatVnd(finalTotal)}) vào hàng đợi, sẽ tự gửi lại khi có mạng.';
         notifyListeners();
         return null;
       }
@@ -1501,7 +1334,7 @@ class BusinessController extends ChangeNotifier {
     }
   }
 
-  // ==================== HOUSEHOLD CRUD & DEBT COLLECTION ====================
+  // ==================== SỔ NỢ HỘ GIA ĐÌNH ====================
 
   Future<void> loadHouseholdLedger(int householdId) async {
     try {
@@ -1514,6 +1347,7 @@ class BusinessController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Tạo/sửa hộ. Dư nợ & vỏ chỉ dùng làm số đầu kỳ khi tạo mới.
   Future<String?> saveHousehold({
     int? editId,
     required String name,
@@ -1521,11 +1355,10 @@ class BusinessController extends ChangeNotifier {
     required String phone,
     required String address,
     required int creditLimit,
-    required int initDebt,
-    required int initContainerOwed,
+    int initDebt = 0,
+    int initContainerOwed = 0,
     required List<String> extraMembers,
   }) async {
-    final allMembers = <String>['$headName (Chủ hộ)', ...extraMembers];
     final model = HouseholdModel(
       id: editId ?? 0,
       name: name.trim(),
@@ -1535,60 +1368,24 @@ class BusinessController extends ChangeNotifier {
       creditLimit: creditLimit,
       currentDebt: initDebt,
       containerOwed: initContainerOwed,
-      members: allMembers,
+      members: <String>['$headName (Chủ hộ)', ...extraMembers],
     );
 
     try {
       if (editId != null) {
         final updated = await householdApi.updateHousehold(editId, model);
         final idx = households.indexWhere((h) => h.id == editId);
-        if (idx != -1) {
-          households[idx] = updated.copyWith(ledger: households[idx].ledger);
-          if (!kIsWeb) {
-            try {
-              await _db.upsertHousehold(households[idx]);
-            } catch (_) {}
-          }
-        }
+        if (idx != -1) households[idx] = updated.copyWith(ledger: households[idx].ledger);
       } else {
         final created = await householdApi.createHousehold(model);
         households.insert(0, created);
         selectedHouseholdId = created.id;
         await loadHouseholdLedger(created.id);
-        if (!kIsWeb) {
-          try {
-            await _db.upsertHousehold(created);
-          } catch (_) {}
-        }
       }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi lưu thông tin hộ gia đình: $e';
-    }
-  }
-
-  Future<String?> addHouseholdMember(int householdId, String memberName) async {
-    final idx = households.indexWhere((h) => h.id == householdId);
-    if (idx == -1) return 'Không tìm thấy hộ gia đình.';
-    final updatedMembers = [...households[idx].members, memberName.trim()];
-    final candidate = households[idx].copyWith(members: updatedMembers);
-    try {
-      final updated = await householdApi.updateHousehold(householdId, candidate);
-      households[idx] = updated.copyWith(ledger: households[idx].ledger);
-      if (!kIsWeb) {
-        try {
-          await _db.upsertHousehold(households[idx]);
-        } catch (_) {}
-      }
-      notifyListeners();
-      return null;
-    } on ApiException catch (e) {
-      return e.message;
-    } catch (e) {
-      return 'Lỗi thêm thành viên: $e';
+      return _errText(e);
     }
   }
 
@@ -1599,17 +1396,10 @@ class BusinessController extends ChangeNotifier {
       if (selectedHouseholdId == householdId) {
         selectedHouseholdId = households.isNotEmpty ? households.first.id : null;
       }
-      if (!kIsWeb) {
-        try {
-          await _db.deleteHousehold(householdId);
-        } catch (_) {}
-      }
       notifyListeners();
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Không thể xóa hộ gia đình: $e';
+      return _errText(e);
     }
   }
 
@@ -1620,12 +1410,16 @@ class BusinessController extends ChangeNotifier {
     required String method,
     required String note,
   }) async {
-    final idx = households.indexWhere((h) => h.id == householdId);
-    if (idx == -1) return 'Không tìm thấy hộ gia đình.';
-    final hh = households[idx];
-
+    final hh = households.where((h) => h.id == householdId).firstOrNull;
+    if (hh == null) return 'Không tìm thấy hộ gia đình.';
     if (amount <= 0 && containersReturned <= 0) {
       return 'Vui lòng nhập số tiền thu hoặc số vỏ hoàn trả.';
+    }
+    if (amount > hh.currentDebt) {
+      return 'Số tiền thu (${AppFormatters.formatVnd(amount)}) lớn hơn dư nợ hiện tại (${AppFormatters.formatVnd(hh.currentDebt)}).';
+    }
+    if (containersReturned > hh.containerOwed) {
+      return 'Số vỏ trả ($containersReturned) nhiều hơn số vỏ đang giữ (${hh.containerOwed}).';
     }
 
     try {
@@ -1633,22 +1427,41 @@ class BusinessController extends ChangeNotifier {
         householdId,
         amount: amount,
         containersReturned: containersReturned,
-        actorName: hh.headName,
+        actorName: currentUser?.fullName,
         method: method,
         note: note,
       );
-
       await refreshData();
       await loadHouseholdLedger(householdId);
       return null;
-    } on ApiException catch (e) {
-      return e.message;
     } catch (e) {
-      return 'Lỗi ghi nhận thu nợ: $e';
+      return _errText(e);
     }
   }
 
-  // ==================== MANUAL CASH & SUPPLIER DEBT ====================
+  /// Ghi nợ không qua đơn hàng (VD: cho mượn tiền, nợ cũ chưa ghi sổ)
+  Future<String?> addHouseholdDebt({
+    required int householdId,
+    required int amount,
+    required String description,
+  }) async {
+    if (amount <= 0) return 'Số tiền ghi nợ phải lớn hơn 0.';
+    try {
+      await householdApi.addDebt(
+        householdId,
+        amount: amount,
+        actorName: currentUser?.fullName,
+        description: description.trim().isEmpty ? 'Ghi nợ thêm' : description.trim(),
+      );
+      await refreshData();
+      await loadHouseholdLedger(householdId);
+      return null;
+    } catch (e) {
+      return _errText(e);
+    }
+  }
+
+  // ==================== PHIẾU THU CHI & TRẢ NỢ NCC ====================
 
   Future<String?> addManualCashTransaction({
     required String flow,
@@ -1656,71 +1469,40 @@ class BusinessController extends ChangeNotifier {
     required int amount,
     required String method,
     required String note,
-    int? supplierId,
   }) async {
-    final fullDate = '${AppFormatters.todayIsoDate()} ${AppFormatters.currentTimeHm()}';
-    String resolvedNote = note.trim();
+    final dateStr = '${AppFormatters.todayIsoDate()} ${AppFormatters.currentTimeHm()}';
+    final resolvedNote = note.trim().isEmpty
+        ? (flow == 'IN' ? 'Phiếu thu bổ sung' : 'Chi phí vận hành cửa hàng')
+        : note.trim();
 
     try {
-      if (category == 'SUPPLIER_DEBT_PAY' && supplierId != null) {
-        final sIdx = suppliers.indexWhere((s) => s.id == supplierId);
-        final supName = sIdx != -1 ? suppliers[sIdx].name : 'Nhà cung cấp';
-        if (resolvedNote.isEmpty) {
-          resolvedNote = 'Trả nợ tiền hàng cho $supName';
-        }
-        await catalogApi.paySupplierDebt(
-          supplierId,
-          amount: amount,
-          note: resolvedNote,
-          paymentMethod: method,
-        );
-      } else {
-        await cashflowApi.createCashTransaction(CashTxModel(
-          id: 0,
-          dateStr: fullDate,
-          flow: flow,
-          category: category,
-          method: method,
-          amount: amount,
-          note: resolvedNote.isEmpty
-              ? (flow == 'IN' ? 'Phiếu thu bổ sung' : 'Chi phí vận hành cửa hàng')
-              : resolvedNote,
-        ));
-      }
-
+      await cashflowApi.createCashTransaction(CashTxModel(
+        id: 0,
+        dateStr: dateStr,
+        flow: flow,
+        category: category,
+        method: method,
+        amount: amount,
+        note: resolvedNote,
+      ));
       lastOfflineQueuedNotice = null;
       await refreshData();
       return null;
     } on ApiException catch (e) {
-      if (_isNetworkOrServerOfflineError(e)) {
-        if (category == 'SUPPLIER_DEBT_PAY' && supplierId != null) {
-          await _enqueuePendingSync(
-            type: 'SUPPLIER_DEBT_PAY',
-            summary: 'Trả nợ NCC (${AppFormatters.formatVnd(amount)})',
-            payload: {
-              'supplierId': supplierId,
-              'amount': amount,
-              'note': resolvedNote,
-              'paymentMethod': method,
-            },
-          );
-        } else {
-          await _enqueuePendingSync(
-            type: 'MANUAL_CASH',
-            summary:
-                '${flow == "IN" ? "Phiếu thu" : "Phiếu chi"} (${AppFormatters.formatVnd(amount)})',
-            payload: {
-              'dateStr': fullDate,
-              'flow': flow,
-              'category': category,
-              'method': method,
-              'amount': amount,
-              'note': resolvedNote.isEmpty
-                  ? (flow == 'IN' ? 'Phiếu thu bổ sung' : 'Chi phí vận hành cửa hàng')
-                  : resolvedNote,
-            },
-          );
-        }
+      // Phiếu thu chi không có khóa chống trùng: chỉ xếp hàng khi chắc chắn chưa gửi được
+      if (_isNoConnection(e)) {
+        await _enqueuePendingSync(
+          type: 'MANUAL_CASH',
+          summary: '${flow == "IN" ? "Phiếu thu" : "Phiếu chi"} (${AppFormatters.formatVnd(amount)})',
+          payload: {
+            'dateStr': dateStr,
+            'flow': flow,
+            'category': category,
+            'method': method,
+            'amount': amount,
+            'note': resolvedNote,
+          },
+        );
         lastOfflineQueuedNotice =
             'Mất mạng: Đã lưu tạm phiếu (${AppFormatters.formatVnd(amount)}) vào hàng đợi đồng bộ.';
         notifyListeners();
@@ -1732,60 +1514,76 @@ class BusinessController extends ChangeNotifier {
     }
   }
 
-  Future<String?> adjustProductStock(
-    int productId, {
-    required String operation, // 'ADD', 'SUBTRACT', 'SET'
-    required double quantity,
-    required String reason,
-    String? note,
+  Future<String?> paySupplierDebt({
+    required int supplierId,
+    required int amount,
+    required String method,
+    required String note,
   }) async {
+    final sup = suppliers.where((s) => s.id == supplierId).firstOrNull;
+    final resolvedNote = note.trim().isEmpty
+        ? 'Trả nợ tiền hàng cho ${sup?.name ?? "nhà cung cấp"}'
+        : note.trim();
     try {
-      await productApi.adjustStock(
-        productId,
-        operation: operation,
-        quantity: max(0.0, quantity),
-        reason: reason,
-        note: note,
+      await catalogApi.paySupplierDebt(
+        supplierId,
+        amount: amount,
+        note: resolvedNote,
+        paymentMethod: method,
       );
+      lastOfflineQueuedNotice = null;
       await refreshData();
       return null;
     } on ApiException catch (e) {
+      if (_isNoConnection(e)) {
+        await _enqueuePendingSync(
+          type: 'SUPPLIER_DEBT_PAY',
+          summary: 'Trả nợ NCC (${AppFormatters.formatVnd(amount)})',
+          payload: {
+            'supplierId': supplierId,
+            'amount': amount,
+            'note': resolvedNote,
+            'paymentMethod': method,
+          },
+        );
+        lastOfflineQueuedNotice =
+            'Mất mạng: Đã lưu tạm phiếu trả nợ (${AppFormatters.formatVnd(amount)}) vào hàng đợi.';
+        notifyListeners();
+        return null;
+      }
       return e.message;
     } catch (e) {
-      return 'Lỗi điều chỉnh tồn kho: $e';
+      return 'Lỗi trả nợ nhà cung cấp: $e';
     }
   }
 
-  // ==================== FULL SYNC FROM SERVER ====================
+  // ==================== ĐỒNG BỘ TOÀN BỘ TỪ MÁY CHỦ ====================
 
   Future<String?> refreshData() async {
     if (!isAuthenticated) return null;
     isRefreshing = true;
     notifyListeners();
     String? firstError;
+    void onErr(Object e) => firstError ??= _errText(e);
 
     try {
-      // Bảo toàn ledger đã tải của các hộ trong RAM trước khi cập nhật danh sách hộ
       final existingLedgers = {
         for (final h in households)
           if (h.ledger.isNotEmpty) h.id: h.ledger,
       };
 
       await Future.wait([
-        catalogApi.getCategories().then((v) {
-          categories = v;
-        }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
+        catalogApi.getCategories().then((v) => categories = v).catchError((e) {
+          onErr(e);
+          return categories;
         }),
-        catalogApi.getSuppliers().then((v) {
-          suppliers = v;
-        }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
+        catalogApi.getSuppliers().then((v) => suppliers = v).catchError((e) {
+          onErr(e);
+          return suppliers;
         }),
-        productApi.getProducts(limit: 200).then((v) {
-          products = v;
-        }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
+        productApi.getAllProducts().then((v) => products = v).catchError((e) {
+          onErr(e);
+          return products;
         }),
         householdApi.getHouseholds().then((v) {
           households = v
@@ -1793,45 +1591,40 @@ class BusinessController extends ChangeNotifier {
                   ? h.copyWith(ledger: existingLedgers[h.id])
                   : h)
               .toList();
+          return households;
         }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
+          onErr(e);
+          return households;
         }),
-        orderApi.getOrders(limit: 200).then((v) {
-          orders = v;
-        }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
+        orderApi.getOrders(limit: 200).then((v) => orders = v).catchError((e) {
+          onErr(e);
+          return orders;
         }),
-        cashflowApi.getCashTransactions(limit: 200).then((v) {
-          cashTransactions = v;
-        }).catchError((e) {
-          firstError ??= e is ApiException ? e.message : e.toString();
-        }),
-        cashflowApi.getFundBalance().then((v) {
-          final bal = v['totalBalance'] ?? v['balance'] ?? v['currentBalance'];
-          if (bal is num) {
-            _serverFundBalance = bal.toInt();
-          }
-        }).catchError((_) {}),
+        if (isOwner) ...[
+          cashflowApi.getCashTransactions(limit: 200).then((v) => cashTransactions = v).catchError(
+            (e) {
+              onErr(e);
+              return cashTransactions;
+            },
+          ),
+          cashflowApi.getFundBalance().then((v) => _serverFundBalance = v).catchError((_) => null),
+        ],
         settingsApi.getSettings().then((v) {
-          final merged = v.copyWith(themeMode: storeConfig.themeMode);
-          storeConfig = merged;
-          _tokenStorage.saveStoreConfig(merged);
-        }).catchError((_) {}),
+          storeConfig = v.copyWith(themeMode: storeConfig.themeMode);
+          _tokenStorage.saveStoreConfig(storeConfig);
+          return storeConfig;
+        }).catchError((_) => storeConfig),
       ]);
 
-      if (selectedHouseholdId != null &&
-          !households.any((h) => h.id == selectedHouseholdId)) {
+      if (selectedHouseholdId != null && !households.any((h) => h.id == selectedHouseholdId)) {
         selectedHouseholdId = households.isNotEmpty ? households.first.id : null;
       } else if (selectedHouseholdId == null && households.isNotEmpty) {
         selectedHouseholdId = households.first.id;
       }
-
-      if (selectedCategoryId != null &&
-          !categories.any((c) => c.id == selectedCategoryId)) {
+      if (selectedCategoryId != null && !categories.any((c) => c.id == selectedCategoryId)) {
         selectedCategoryId = null;
       }
-      if (selectedSupplierId != null &&
-          !suppliers.any((s) => s.id == selectedSupplierId)) {
+      if (selectedSupplierId != null && !suppliers.any((s) => s.id == selectedSupplierId)) {
         selectedSupplierId = null;
       }
     } finally {
@@ -1839,25 +1632,5 @@ class BusinessController extends ChangeNotifier {
       notifyListeners();
     }
     return firstError;
-  }
-
-  Future<void> resetAllToBlank() async {
-    categories.clear();
-    suppliers.clear();
-    products.clear();
-    households.clear();
-    posCart.clear();
-    orders.clear();
-    cashTransactions.clear();
-    _serverFundBalance = null;
-    selectedCategoryId = null;
-    selectedSupplierId = null;
-    selectedHouseholdId = null;
-    if (!kIsWeb) {
-      try {
-        await _db.clearAllData();
-      } catch (_) {}
-    }
-    notifyListeners();
   }
 }

@@ -1,6 +1,6 @@
-import 'dart:convert';
-
 class ProductModel {
+  /// Ngưỡng cảnh báo tồn kho thấp dùng thống nhất toàn ứng dụng.
+  static const double lowStockThreshold = 10;
   final int id;
   final String sku;
   final String name;
@@ -17,7 +17,6 @@ class ProductModel {
   final int packPrice;
   final bool trackReturnableShell;
   final String specNote;
-  final String? imagePath;
   final String? expiryDate; // YYYY-MM-DD (tùy chọn)
 
   const ProductModel({
@@ -37,9 +36,11 @@ class ProductModel {
     this.packPrice = 0,
     this.trackReturnableShell = false,
     this.specNote = '',
-    this.imagePath,
     this.expiryDate,
   });
+
+  bool get isOutOfStock => stockQty <= 0;
+  bool get isLowStock => stockQty < lowStockThreshold;
 
   int? get daysUntilExpiry {
     if (expiryDate == null || expiryDate!.trim().isEmpty) return null;
@@ -101,7 +102,6 @@ class ProductModel {
     int? packPrice,
     bool? trackReturnableShell,
     String? specNote,
-    String? imagePath,
     String? expiryDate,
   }) {
     return ProductModel(
@@ -121,53 +121,7 @@ class ProductModel {
       packPrice: packPrice ?? this.packPrice,
       trackReturnableShell: trackReturnableShell ?? this.trackReturnableShell,
       specNote: specNote ?? this.specNote,
-      imagePath: imagePath ?? this.imagePath,
       expiryDate: expiryDate ?? this.expiryDate,
-    );
-  }
-
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'sku': sku,
-        'name': name,
-        'category_id': categoryId,
-        'primary_supplier_id': primarySupplierId,
-        'supplier_ids_json': jsonEncode(supplierIds),
-        'base_unit': baseUnit,
-        'stock_qty': stockQty,
-        'min_stock': minStock,
-        'cost_price': costPrice,
-        'retail_price': retailPrice,
-        'pack_unit_name': packUnitName,
-        'pack_rate': packRate,
-        'pack_price': packPrice,
-        'track_shell': trackReturnableShell ? 1 : 0,
-        'spec_note': specNote,
-        'image_path': imagePath,
-      };
-
-  factory ProductModel.fromMap(Map<String, dynamic> map) {
-    final supJson = map['supplier_ids_json'] as String? ?? '[]';
-    final List<dynamic> decoded = jsonDecode(supJson) as List<dynamic>;
-    return ProductModel(
-      id: map['id'] as int,
-      sku: map['sku'] as String? ?? '',
-      name: map['name'] as String,
-      categoryId: (map['category_id'] as num).toInt(),
-      primarySupplierId: (map['primary_supplier_id'] as num?)?.toInt() ?? 0,
-      supplierIds: decoded.map((e) => (e as num).toInt()).toList(),
-      baseUnit: map['base_unit'] as String? ?? 'Cái',
-      stockQty: (map['stock_qty'] as num?)?.toDouble() ?? 0.0,
-      minStock: (map['min_stock'] as num?)?.toDouble() ?? 5.0,
-      costPrice: (map['cost_price'] as num?)?.toInt() ?? 0,
-      retailPrice: (map['retail_price'] as num?)?.toInt() ?? 0,
-      packUnitName: map['pack_unit_name'] as String? ?? '',
-      packRate: (map['pack_rate'] as num?)?.toDouble() ?? 1.0,
-      packPrice: (map['pack_price'] as num?)?.toInt() ?? 0,
-      trackReturnableShell: ((map['track_shell'] as num?)?.toInt() ?? 0) == 1,
-      specNote: map['spec_note'] as String? ?? '',
-      imagePath: map['image_path'] as String?,
-      expiryDate: map['expiry_date'] as String?,
     );
   }
 }

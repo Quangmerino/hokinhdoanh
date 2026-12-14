@@ -8,24 +8,6 @@ class Validators {
     return null;
   }
 
-  static String? minLength(String? value, int min, [String? message]) {
-    if (value == null || value.trim().length < min) {
-      return message ?? 'Cần nhập ít nhất $min ký tự';
-    }
-    return null;
-  }
-
-  static String? positiveNumber(String? value, [String message = 'Giá trị phải lớn hơn 0']) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Vui lòng nhập số';
-    }
-    final numVal = double.tryParse(value.replaceAll(',', '.'));
-    if (numVal == null || numVal <= 0) {
-      return message;
-    }
-    return null;
-  }
-
   static String? nonNegativeNumber(String? value, [String message = 'Giá trị không được âm']) {
     if (value == null || value.trim().isEmpty) return null;
     final numVal = double.tryParse(value.replaceAll(',', '.'));

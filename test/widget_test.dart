@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ho_kinh_doanh/core/services/location_service.dart';
 import 'package:ho_kinh_doanh/core/storage/token_storage.dart';
 import 'package:ho_kinh_doanh/core/theme/app_theme.dart';
-import 'package:ho_kinh_doanh/core/utils/security_helper.dart';
 import 'package:ho_kinh_doanh/core/utils/validators.dart';
 import 'package:ho_kinh_doanh/core/utils/vietqr_helper.dart';
 import 'package:ho_kinh_doanh/core/widgets/modern_ui.dart';
@@ -61,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.posCart.single.product.sku, 'TRA');
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Thanh toán'));
+    await tester.tap(find.byTooltip('Tùy chỉnh thanh toán'));
     await tester.pumpAndSettle();
     expect(find.text('Thanh toán đơn bán').hitTestable(), findsOneWidget);
 
@@ -94,7 +93,6 @@ void main() {
       fullName: 'Nguyễn Văn A',
       phone: '0987654321',
       email: 'a@gmail.com',
-      passwordHash: 'hash123',
       storeName: 'Tạp Hóa A',
       recoveryChannel: 'sms',
       createdAt: '2026-11-05',
@@ -114,15 +112,55 @@ void main() {
     expect(updated.recoveryChannel, 'whatsapp');
   });
 
-  test('SecurityHelper hashing and verification', () {
-    final hash1 = SecurityHelper.hashPassword('mypassword123');
-    final hash2 = SecurityHelper.hashPassword('mypassword123');
-    final hash3 = SecurityHelper.hashPassword('different');
+  test('Diacritic-insensitive Vietnamese search & VietQR bank resolution', () {
+    expect(AppFormatters.matchesSearch('Gạo ST25 Đặc Biệt', 'gao st25'), isTrue);
+    expect(AppFormatters.matchesSearch('Nước ngọt Coca Cola', 'nuoc ngot'), isTrue);
+    expect(AppFormatters.matchesSearch('Đường cát trắng', 'duong cat'), isTrue);
+    expect(AppFormatters.matchesSearch('Bia Hà Nội', 'pepsi'), isFalse);
 
-    expect(hash1, hash2);
-    expect(hash1, isNot(hash3));
-    expect(SecurityHelper.verifyPassword('mypassword123', hash1), isTrue);
-    expect(SecurityHelper.verifyPassword('wrong', hash1), isFalse);
+    // Ensure Vietcombank & Techcombank do NOT mis-match MB Bank ('mb' substring)
+    final vcb = VietQrHelper.resolveBank('Vietcombank');
+    expect(vcb?.bin, '970436');
+    final tcb = VietQrHelper.resolveBank('Techcombank');
+    expect(tcb?.bin, '970407');
+    final mb = VietQrHelper.resolveBank('MB Bank');
+    expect(mb?.bin, '970422');
+
+    // OrderRecordModel.canCancel requires non-cancelled status and line items
+    const legacyOrder = OrderRecordModel(
+      id: 1,
+      dateStr: '2026-12-14 08:00',
+      orderType: 'SALE',
+      totalAmount: 100000,
+      cogs: 80000,
+      paidAmount: 100000,
+      debtAmount: 0,
+      description: 'Đơn cũ',
+    );
+    expect(legacyOrder.canCancel, isFalse);
+
+    const itemizedOrder = OrderRecordModel(
+      id: 2,
+      dateStr: '2026-12-14 09:00',
+      orderType: 'SALE',
+      totalAmount: 100000,
+      cogs: 80000,
+      paidAmount: 100000,
+      debtAmount: 0,
+      description: 'Đơn mới',
+      items: [
+        OrderLineItem(
+          productId: 1,
+          productName: 'Gạo',
+          quantity: 2,
+          isPack: false,
+          baseQty: 2,
+          unitPrice: 50000,
+          lineTotal: 100000,
+        ),
+      ],
+    );
+    expect(itemizedOrder.canCancel, isTrue);
   });
 
   test('Auth & Currency Validators', () {
@@ -218,18 +256,31 @@ void main() {
     await ctrl.setFontScale(1.3);
     expect(ctrl.fontScale, 1.3);
 
+    // Fail-closed: unauthenticated user is not owner
+    expect(ctrl.isOwner, isFalse);
+
     ctrl.currentUser = const UserModel(
       id: 2,
       fullName: 'Nhân viên A',
       phone: '0911111111',
       email: 'nv@test.com',
-      passwordHash: '',
       storeName: 'Tiệm A',
       role: 'STAFF',
       ownerId: 1,
       createdAt: '2026-12-10',
     );
     expect(ctrl.isOwner, isFalse);
+
+    ctrl.currentUser = const UserModel(
+      id: 1,
+      fullName: 'Chủ Hộ',
+      phone: '0900000000',
+      email: 'owner@test.com',
+      storeName: 'Tiệm A',
+      role: 'OWNER',
+      createdAt: '2026-12-10',
+    );
+    expect(ctrl.isOwner, isTrue);
   });
 
   test('TokenStorage persists token, cached user, store config, and last identifier', () async {
@@ -239,7 +290,6 @@ void main() {
       fullName: 'Chủ Cửa Hàng',
       phone: '0901234567',
       email: 'chu@shop.vn',
-      passwordHash: 'secret-should-not-persist',
       storeName: 'Tạp Hóa Minh Quang',
       role: 'OWNER',
       createdAt: '2026-12-12',
@@ -260,7 +310,6 @@ void main() {
     expect(restoredUser, isNotNull);
     expect(restoredUser!.fullName, 'Chủ Cửa Hàng');
     expect(restoredUser.phone, '0901234567');
-    expect(restoredUser.passwordHash, isEmpty);
 
     final restoredStore = await storage.getStoreConfig();
     expect(restoredStore, isNotNull);
@@ -276,7 +325,6 @@ void main() {
       fullName: 'Nguyễn Minh Quang',
       phone: '0988888888',
       email: 'quang@shop.vn',
-      passwordHash: '',
       storeName: 'Cửa Hàng Quang',
       createdAt: '2026-12-12',
     );
@@ -397,8 +445,20 @@ void main() {
   testWidgets('6AM morning report & offline sync banners work and navigate to Reports', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({
+      'hkd_pending_sync_queue': jsonEncode([
+        {
+          'id': 'offline-1',
+          'userKey': '1',
+          'type': 'ORDER_CHECKOUT',
+          'summary': 'Đơn bán (120.000đ)',
+          'payload': <String, dynamic>{},
+        },
+      ]),
+    });
     final ctrl = BusinessController();
     addTearDown(ctrl.dispose);
+    await ctrl.init();
 
     // 5:30 AM -> morning report not ready yet
     ctrl.nowProvider = () => DateTime(2026, 12, 14, 5, 30);
@@ -407,7 +467,6 @@ void main() {
       fullName: 'Chủ Shop',
       phone: '0901234567',
       email: 'shop@test.vn',
-      passwordHash: '',
       storeName: 'Tiệm A',
       createdAt: '2026-12-01',
     );
@@ -421,7 +480,6 @@ void main() {
         id: 101,
         dateStr: '2026-12-13 10:00',
         orderType: 'SALE',
-        categoryRootId: 1,
         totalAmount: 500000,
         cogs: 350000,
         paidAmount: 400000,
@@ -440,17 +498,10 @@ void main() {
         note: 'Tiền điện',
       ),
     ];
-    ctrl.pendingSyncQueue = [
-      {
-        'id': 'offline-1',
-        'type': 'ORDER_CHECKOUT',
-        'summary': 'Đơn bán (120.000đ)',
-        'payload': <String, dynamic>{},
-      },
-    ];
 
     expect(ctrl.isMorningReportReady, isTrue);
     expect(ctrl.hasUnreadMorningReport, isTrue);
+    expect(ctrl.pendingSyncCount, 1);
     final summary = ctrl.yesterdayMorningReport;
     expect(summary.totalRevenue, 500000);
     expect(summary.grossProfit, 150000);

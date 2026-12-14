@@ -3,8 +3,10 @@ import '../../../core/api/api_constants.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/utils/vietqr_helper.dart';
 
 void showStoreSettingsDialog(BuildContext context, BusinessController ctrl) {
+  if (!ctrl.isOwner) return;
   showDialog(
     context: context,
     builder: (_) => _StoreSettingsDialog(ctrl: ctrl),
@@ -21,20 +23,7 @@ class _StoreSettingsDialog extends StatefulWidget {
 }
 
 class _StoreSettingsDialogState extends State<_StoreSettingsDialog> {
-  static const _commonBanks = [
-    'MB Bank',
-    'Vietcombank',
-    'Techcombank',
-    'BIDV',
-    'VietinBank',
-    'ACB',
-    'VPBank',
-    'TPBank',
-    'Agribank',
-    'VIB',
-    'Sacombank',
-    'HDBank',
-  ];
+  static List<String> get _commonBanks => VietQrHelper.supportedBankNames;
 
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;

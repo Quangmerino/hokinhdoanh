@@ -4,7 +4,6 @@ import 'package:ho_kinh_doanh/core/api/api_client.dart';
 import 'package:ho_kinh_doanh/core/api/cashflow_api_service.dart';
 import 'package:ho_kinh_doanh/core/api/household_api_service.dart';
 import 'package:ho_kinh_doanh/core/api/order_api_service.dart';
-import 'package:ho_kinh_doanh/core/models/household_model.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -119,6 +118,7 @@ void main() {
       final orderApi = OrderApiService(apiClient: apiClient);
 
       final checkoutRes = await orderApi.checkout(
+        clientUuid: 'uuid-test-123',
         orderType: 'SALE',
         items: [
           {'productId': 10, 'quantity': 1, 'isPack': true, 'price': 150000}
@@ -126,7 +126,8 @@ void main() {
         paidAmount: 150000,
         paymentMethod: 'CASH',
       );
-      expect(checkoutRes['order']['id'], 501);
+      expect(checkoutRes.order?.id, 501);
+      expect(checkoutRes.duplicate, isFalse);
 
       final orders = await orderApi.getOrders();
       expect(orders.length, 1);
@@ -134,26 +135,46 @@ void main() {
       expect(orders.first.cogs, 120000);
     });
 
-    test('CashflowApiService cash transactions & fund balance', () async {
+    test('CashflowApiService fund balance, closeDrawer & period summary', () async {
       final mockClient = MockClient((request) async {
         if (request.method == 'GET' && request.url.path.endsWith('/cashflow/balance')) {
           return http.Response(
             jsonEncode({
               'cash': 25000000,
               'bank': 80000000,
-              'total': 105000000,
+              'totalFundBalance': 105000000,
             }),
             200,
             headers: {'content-type': 'application/json'},
           );
-        } else if (request.method == 'GET' && request.url.path.endsWith('/reports/pnl')) {
+        } else if (request.method == 'POST' && request.url.path.endsWith('/cashflow/close-drawer')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['countedCash'], 24950000);
           return http.Response(
             jsonEncode({
+              'systemCash': 25000000,
+              'countedCash': 24950000,
+              'difference': -50000,
+              'adjusted': true,
+            }),
+            201,
+            headers: {'content-type': 'application/json'},
+          );
+        } else if (request.method == 'GET' && request.url.path.endsWith('/reports/summary')) {
+          return http.Response(
+            jsonEncode({
+              'startDate': '2026-12-01',
+              'endDate': '2026-12-31',
               'revenue': 50000000,
               'cogs': 38000000,
               'grossProfit': 12000000,
-              'operatingExpenses': 3000000,
+              'operatingExpense': 3000000,
               'netProfit': 9000000,
+              'cashIn': 45000000,
+              'cashOut': 35000000,
+              'netCash': 10000000,
+              'saleCount': 42,
+              'purchaseCount': 5,
             }),
             200,
             headers: {'content-type': 'application/json'},
@@ -166,13 +187,19 @@ void main() {
       final cashflowApi = CashflowApiService(apiClient: apiClient);
 
       final balance = await cashflowApi.getFundBalance();
-      expect(balance['cash'], 25000000);
-      expect(balance['bank'], 80000000);
-      expect(balance['total'], 105000000);
+      expect(balance, 105000000);
 
-      final pnl = await cashflowApi.getProfitAndLoss();
-      expect(pnl['revenue'], 50000000);
-      expect(pnl['netProfit'], 9000000);
+      final closeRes = await cashflowApi.closeDrawer(countedCash: 24950000, note: 'Thiếu 50k');
+      expect(closeRes.difference, -50000);
+      expect(closeRes.adjusted, isTrue);
+
+      final summary = await cashflowApi.getPeriodSummary(
+        startDate: '2026-12-01',
+        endDate: '2026-12-31',
+      );
+      expect(summary.revenue, 50000000);
+      expect(summary.netProfit, 9000000);
+      expect(summary.saleCount, 42);
     });
   });
 }
