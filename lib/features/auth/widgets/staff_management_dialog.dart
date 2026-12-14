@@ -123,7 +123,6 @@ class _StaffManagementDialogState extends State<_StaffManagementDialog> {
                           labelText: 'Họ tên người bán *',
                           hintText: 'VD: Cô Lan, Con trai út...',
                           isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                         ),
                         validator: (v) => Validators.required(v, 'Nhập họ tên'),
                       ),
@@ -135,7 +134,6 @@ class _StaffManagementDialogState extends State<_StaffManagementDialog> {
                           labelText: 'Số điện thoại đăng nhập *',
                           hintText: 'VD: 0912345678',
                           isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                         ),
                         validator: Validators.requiredPhone,
                       ),
@@ -146,7 +144,6 @@ class _StaffManagementDialogState extends State<_StaffManagementDialog> {
                         decoration: const InputDecoration(
                           labelText: 'Mật khẩu đăng nhập (≥ 6 ký tự) *',
                           isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                         ),
                         validator: Validators.password,
                       ),

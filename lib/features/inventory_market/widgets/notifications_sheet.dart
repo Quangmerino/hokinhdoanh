@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
 import '../../../core/controllers/business_controller.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/formatters.dart';
 
 void showNotificationsSheet(
   BuildContext context,
   BusinessController ctrl, {
   required VoidCallback onOpenInventoryAlerts,
   required VoidCallback onOpenMarketPrices,
+  VoidCallback? onOpenMorningReport,
+  Future<void> Function()? onSyncPending,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
+  final semantic = context.appColors;
   final lowItems = ctrl.criticalLowStockProducts;
   final expiringItems = ctrl.expiringSoonProducts;
   final feed = ctrl.marketPriceFeed;
+  final morning = ctrl.yesterdayMorningReport;
 
   showModalBottomSheet(
     context: context,
@@ -57,6 +63,140 @@ void showNotificationsSheet(
               ],
             ),
             const Divider(),
+
+            // 0a. Thông báo bản ghi chưa đồng bộ (khi mất mạng)
+            if (ctrl.pendingSyncCount > 0) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: semantic.warningBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: semantic.warning.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.cloud_off_rounded, color: semantic.warning, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Có ${ctrl.pendingSyncCount} bản ghi chưa đồng bộ lên máy chủ',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ...ctrl.pendingSyncQueue.take(3).map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          '• ${item['summary'] ?? 'Giao dịch chờ đồng bộ'}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                    if (ctrl.pendingSyncCount > 3)
+                      Text(
+                        '… và ${ctrl.pendingSyncCount - 3} bản ghi khác',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 40),
+                      ),
+                      onPressed: ctrl.isSyncingPending
+                          ? null
+                          : () async {
+                              Navigator.pop(ctx);
+                              if (onSyncPending != null) {
+                                await onSyncPending();
+                              }
+                            },
+                      icon: const Icon(Icons.cloud_upload_rounded, size: 18),
+                      label: Text(
+                        ctrl.isSyncingPending
+                            ? 'Đang đồng bộ…'
+                            : 'Đồng bộ ngay lên máy chủ',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+
+            // 0b. Báo cáo tổng kết 6h sáng ngày hôm trước
+            if (ctrl.isMorningReportReady && onOpenMorningReport != null) ...[
+              const Text(
+                '☀️ Báo Cáo Tổng Kết 6h Sáng (Ngày Hôm Trước)',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onOpenMorningReport();
+                },
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: semantic.infoBg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: semantic.info.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.analytics_rounded, color: semantic.info),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Tổng kết ngày ${morning.displayDate}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Doanh thu: ${AppFormatters.formatVnd(morning.totalRevenue)}'
+                              '${ctrl.isOwner ? " • Lãi ròng: ${AppFormatters.formatVnd(morning.netProfit)}" : ""}'
+                              ' • Nợ mới: ${AppFormatters.formatVnd(morning.newDebtAmount)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Bấm để xem đầy đủ tại tab Dòng tiền →',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: semantic.info,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // 1. Bản tin Giá Thị Trường hàng ngày theo khu vực
             const Text(

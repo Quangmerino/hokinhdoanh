@@ -124,9 +124,12 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                       ),
                     ),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
                       onPressed: () => showHouseholdDialog(context, ctrl),
-                      icon: const Icon(Icons.person_add_alt_1, size: 16),
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
                       label: const Text('+ Thêm Hộ GĐ'),
                     ),
                   ],
@@ -283,15 +286,21 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                         runSpacing: 8,
                         children: [
                           FilledButton.icon(
-                            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                            ),
                             onPressed: () => showCollectDebtDialog(context, ctrl, selectedHh),
-                            icon: const Icon(Icons.payments_outlined, size: 16),
+                            icon: const Icon(Icons.payments_outlined, size: 17),
                             label: const Text('Thu Nợ / Trả Vỏ'),
                           ),
                           OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                            ),
                             onPressed: () => showVietQrZaloDialog(context, ctrl, selectedHh),
-                            icon: const Icon(Icons.qr_code_2, size: 16),
+                            icon: const Icon(Icons.qr_code_2_rounded, size: 17),
                             label: const Text('Nhắc nợ VietQR'),
                           ),
                         ],

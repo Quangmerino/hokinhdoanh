@@ -233,7 +233,6 @@ class _QuickDebtCustomerDialogState extends State<_QuickDebtCustomerDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Chọn Hộ Gia Đình ghi nợ',
                     prefixIcon: Icon(Icons.family_restroom_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   items: widget.ctrl.households
                       .map((h) => DropdownMenuItem(
@@ -259,7 +258,6 @@ class _QuickDebtCustomerDialogState extends State<_QuickDebtCustomerDialog> {
                           labelText: 'Tên khách hàng / Hộ ghi nợ *',
                           hintText: 'VD: Cô Lan, Chú Hùng xóm trên...',
                           prefixIcon: Icon(Icons.person_outline),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: (v) => Validators.required(v, 'Vui lòng nhập tên khách hàng ghi nợ'),
                       ),
@@ -271,7 +269,6 @@ class _QuickDebtCustomerDialogState extends State<_QuickDebtCustomerDialog> {
                           labelText: 'Số điện thoại (tùy chọn — nhắc nợ Zalo)',
                           hintText: 'VD: 0912345678',
                           prefixIcon: Icon(Icons.phone_outlined),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: Validators.phone,
                       ),
@@ -282,7 +279,6 @@ class _QuickDebtCustomerDialogState extends State<_QuickDebtCustomerDialog> {
                           labelText: 'Địa chỉ / Ghi chú (tùy chọn)',
                           hintText: 'VD: Nhà gần ngã tư...',
                           prefixIcon: Icon(Icons.location_on_outlined),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                       ),
                     ],

@@ -272,9 +272,171 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
           ),
         );
 
+        final yesterdayReport = ctrl.yesterdayMorningReport;
+        final todayDrawer = ctrl.todayCashDrawerSummary;
+
         return ListView(
           padding: pagePad,
           children: [
+            // Báo cáo tổng kết ngày hôm trước (tự động sẵn sàng từ 6h sáng mỗi ngày)
+            if (ctrl.isMorningReportReady) ...[
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  padding: cardPad,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDark
+                          ? [const Color(0xFF0F2928), const Color(0xFF131C26)]
+                          : [const Color(0xFFF0FDFA), Colors.white],
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ModernSectionHeader(
+                        icon: Icons.wb_sunny_rounded,
+                        iconColor: semantic.warning,
+                        title: 'Báo cáo 6h sáng · Ngày ${yesterdayReport.displayDate}',
+                        subtitle:
+                            'Tổng kết doanh thu, lợi nhuận & công nợ của ngày hôm trước',
+                        trailing: Wrap(
+                          spacing: 6,
+                          children: [
+                            if (ctrl.hasUnreadMorningReport)
+                              ModernStatusBadge(
+                                label: 'Mới',
+                                color: semantic.warning,
+                                backgroundColor: semantic.warningBg,
+                              ),
+                            TextButton(
+                              onPressed: () => ctrl.openYesterdayMorningReport(),
+                              child: const Text('Lọc ngày hôm qua'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ResponsiveKpiGrid(
+                        maxColumns: 4,
+                        minItemWidth: 155,
+                        spacing: 10,
+                        children: [
+                          ModernKpiCard(
+                            label: 'Doanh thu hôm qua',
+                            value: AppFormatters.formatVnd(yesterdayReport.totalRevenue),
+                            subtitle: '${yesterdayReport.saleOrderCount} đơn bán',
+                            icon: Icons.point_of_sale_rounded,
+                            accentColor: colors.primary,
+                            accentBg: colors.primaryContainer.withValues(alpha: 0.7),
+                          ),
+                          ModernKpiCard(
+                            label: 'Lãi gộp hôm qua',
+                            value: ctrl.isOwner
+                                ? AppFormatters.formatVnd(yesterdayReport.grossProfit)
+                                : 'Ẩn',
+                            subtitle: ctrl.isOwner
+                                ? 'Vốn: ${AppFormatters.formatCompact(yesterdayReport.totalCogs)}'
+                                : 'Chỉ Chủ hộ xem',
+                            icon: Icons.savings_rounded,
+                            accentColor: semantic.success,
+                            accentBg: semantic.successBg,
+                          ),
+                          ModernKpiCard(
+                            label: 'Lãi ròng hôm qua',
+                            value: ctrl.isOwner
+                                ? AppFormatters.formatVnd(yesterdayReport.netProfit)
+                                : 'Ẩn',
+                            subtitle: ctrl.isOwner
+                                ? 'Chi phí: ${AppFormatters.formatCompact(yesterdayReport.operatingExpense)}'
+                                : 'Chỉ Chủ hộ xem',
+                            icon: Icons.auto_graph_rounded,
+                            accentColor: yesterdayReport.netProfit >= 0
+                                ? semantic.info
+                                : semantic.danger,
+                            accentBg: yesterdayReport.netProfit >= 0
+                                ? semantic.infoBg
+                                : semantic.dangerBg,
+                          ),
+                          ModernKpiCard(
+                            label: 'Công nợ hôm qua',
+                            value: AppFormatters.formatVnd(yesterdayReport.newDebtAmount),
+                            subtitle:
+                                'Thu nợ: ${AppFormatters.formatCompact(yesterdayReport.debtCollectedAmount)} · Tổng nợ: ${AppFormatters.formatCompact(yesterdayReport.totalCurrentHouseholdDebt)}',
+                            icon: Icons.receipt_long_rounded,
+                            accentColor: semantic.warning,
+                            accentBg: semantic.warningBg,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: gap),
+            ],
+
+            // Thẻ Chốt két hôm nay (tách Tiền mặt vs Chuyển khoản vs Ghi nợ mới vs Thu nợ cũ)
+            Card(
+              child: Padding(
+                padding: cardPad,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ModernSectionHeader(
+                      icon: Icons.point_of_sale_rounded,
+                      iconColor: colors.primary,
+                      title: 'Chốt két hôm nay (${todayDrawer.displayDate})',
+                      subtitle: 'Đối soát nhanh tiền mặt trong két & chuyển khoản cuối ngày',
+                    ),
+                    const SizedBox(height: 12),
+                    ResponsiveKpiGrid(
+                      maxColumns: 4,
+                      minItemWidth: 155,
+                      spacing: 10,
+                      children: [
+                        ModernKpiCard(
+                          label: 'Tiền mặt thực thu',
+                          value: AppFormatters.formatVnd(todayDrawer.cashIn),
+                          subtitle: 'Chi mặt/quỹ: ${AppFormatters.formatCompact(todayDrawer.cashOut)}',
+                          icon: Icons.payments_rounded,
+                          accentColor: semantic.success,
+                          accentBg: semantic.successBg,
+                        ),
+                        ModernKpiCard(
+                          label: 'Chuyển khoản hôm nay',
+                          value: AppFormatters.formatVnd(todayDrawer.bankIn),
+                          subtitle: 'Đã về tài khoản NH',
+                          icon: Icons.qr_code_rounded,
+                          accentColor: semantic.info,
+                          accentBg: semantic.infoBg,
+                        ),
+                        ModernKpiCard(
+                          label: 'Ghi nợ mới hôm nay',
+                          value: AppFormatters.formatVnd(todayDrawer.newDebtAmount),
+                          subtitle: '${todayDrawer.saleOrderCount} đơn bán hôm nay',
+                          icon: Icons.person_add_alt_1_rounded,
+                          accentColor: semantic.warning,
+                          accentBg: semantic.warningBg,
+                        ),
+                        ModernKpiCard(
+                          label: 'Thu nợ cũ hôm nay',
+                          value: AppFormatters.formatVnd(todayDrawer.debtCollectedAmount),
+                          subtitle: 'Tổng nợ hiện còn: ${AppFormatters.formatCompact(todayDrawer.totalCurrentHouseholdDebt)}',
+                          icon: Icons.check_circle_outline_rounded,
+                          accentColor: colors.primary,
+                          accentBg: colors.primaryContainer.withValues(alpha: 0.7),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(height: gap),
+
             // Granularity & Period Navigation Bar
             Card(
               child: Padding(
@@ -304,15 +466,21 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
                           onPressed: () => showManualCashModal(context, ctrl, 'IN'),
-                          icon: const Icon(Icons.add, size: 16),
+                          icon: const Icon(Icons.add_rounded, size: 17),
                           label: const Text('Phiếu Thu'),
                         ),
                         OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
                           onPressed: () => showManualCashModal(context, ctrl, 'OUT'),
-                          icon: const Icon(Icons.remove, size: 16),
+                          icon: const Icon(Icons.remove_rounded, size: 17),
                           label: const Text('Phiếu Chi'),
                         ),
                         PopupMenuButton<String>(
@@ -341,10 +509,35 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                             PopupMenuItem(value: 'cash', child: Text('📒 Xuất Sổ Quỹ Thu Chi (CSV)')),
                             PopupMenuItem(value: 'debt', child: Text('👨‍👩‍👧‍👦 Xuất Công Nợ Hộ GĐ (CSV)')),
                           ],
-                          child: Chip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: const Icon(Icons.download, size: 15),
-                            label: const Text('Xuất Excel', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          child: Container(
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: colors.primary.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.download_rounded,
+                                  size: 17,
+                                  color: colors.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Xuất Excel',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

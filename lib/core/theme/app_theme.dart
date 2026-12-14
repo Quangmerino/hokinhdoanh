@@ -141,7 +141,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     onErrorContainer: dark ? const Color(0xFFFECDD3) : const Color(0xFF9F1239),
   );
 
-  final corners = BorderRadius.circular(14);
+  final corners = BorderRadius.circular(12);
   final fieldBorder = OutlineInputBorder(
     borderRadius: corners,
     borderSide: BorderSide(color: colors.outlineVariant),
@@ -223,7 +223,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: colors.surfaceContainerLowest,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: fieldBorder,
       enabledBorder: fieldBorder,
       focusedBorder: fieldBorder.copyWith(
@@ -235,32 +236,46 @@ ThemeData buildAppTheme(Brightness brightness) {
       focusedErrorBorder: fieldBorder.copyWith(
         borderSide: BorderSide(color: colors.error, width: 1.8),
       ),
-      hintStyle: TextStyle(color: colors.onSurfaceVariant),
+      hintStyle: TextStyle(color: colors.onSurfaceVariant, fontSize: 13.5),
       labelStyle: TextStyle(
         color: colors.onSurfaceVariant,
         fontWeight: FontWeight.w500,
+        fontSize: 13.5,
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         elevation: 0,
         shape: buttonShape,
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        elevation: 0,
+        shape: buttonShape,
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         shape: buttonShape,
         side: BorderSide(color: colors.outline),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
       ),
     ),
     chipTheme: base.chipTheme.copyWith(

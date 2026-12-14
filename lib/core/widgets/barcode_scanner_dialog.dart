@@ -117,7 +117,6 @@ class _BarcodeScannerDialogState extends State<_BarcodeScannerDialog> {
                     decoration: const InputDecoration(
                       labelText: 'Hoặc nhập mã thủ công',
                       isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                     ),
                     onSubmitted: (v) {
                       if (v.trim().isNotEmpty) Navigator.pop(context, v.trim());

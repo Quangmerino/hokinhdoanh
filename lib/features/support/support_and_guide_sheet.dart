@@ -403,7 +403,6 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
             decoration: const InputDecoration(
               labelText: 'Mục / Màn hình liên quan',
               prefixIcon: Icon(Icons.apps_outlined),
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
             items: _modules.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
             onChanged: (v) {
@@ -421,7 +420,6 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
                   ? 'VD: Khi bấm lưu đơn hàng trên màn Bán hàng thì thấy báo...'
                   : 'VD: Tôi muốn thêm chức năng in hóa đơn Bluetooth hoặc xuất file Excel...',
               alignLabelWithHint: true,
-              border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
             validator: (v) => (v == null || v.trim().length < 5)
                 ? 'Vui lòng mô tả ít nhất 5 ký tự để kỹ thuật hỗ trợ chính xác'
@@ -435,7 +433,6 @@ class _SupportAndGuideSheetState extends State<_SupportAndGuideSheet> {
             decoration: const InputDecoration(
               labelText: 'SĐT / Zalo liên hệ lại (tùy chọn)',
               prefixIcon: Icon(Icons.phone_outlined),
-              border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
           ),
           const SizedBox(height: 14),

@@ -13,6 +13,8 @@ class TokenStorage {
   static const _rememberMeKey = 'hkd_remember_me';
   static const _themeKey = 'hkd_theme_mode';
   static const _fontScaleKey = 'hkd_font_scale';
+  static const _pendingSyncKey = 'hkd_pending_sync_queue';
+  static const _morningReportReadKey = 'hkd_morning_report_read_date';
   static const _timeout = Duration(seconds: 8);
 
   SharedPreferences? _cachedPrefs;
@@ -139,5 +141,48 @@ class TokenStorage {
   Future<double?> getFontScale() async {
     final prefs = await _getPrefs();
     return prefs?.getDouble(_fontScaleKey);
+  }
+
+  Future<void> savePendingSyncQueue(List<Map<String, dynamic>> items) async {
+    final prefs = await _getPrefs();
+    if (prefs == null) return;
+    if (items.isEmpty) {
+      await prefs.remove(_pendingSyncKey);
+    } else {
+      await prefs.setString(_pendingSyncKey, jsonEncode(items));
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> getPendingSyncQueue() async {
+    final prefs = await _getPrefs();
+    final raw = prefs?.getString(_pendingSyncKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<void> clearPendingSyncQueue() async {
+    final prefs = await _getPrefs();
+    await prefs?.remove(_pendingSyncKey);
+  }
+
+  Future<void> saveLastReadMorningReportDate(String isoDate) async {
+    final prefs = await _getPrefs();
+    await prefs?.setString(_morningReportReadKey, isoDate);
+  }
+
+  Future<String?> getLastReadMorningReportDate() async {
+    final prefs = await _getPrefs();
+    final val = prefs?.getString(_morningReportReadKey);
+    if (val != null && val.isNotEmpty) return val;
+    return null;
   }
 }

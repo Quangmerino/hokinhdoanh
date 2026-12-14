@@ -92,7 +92,6 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
                   labelText: operation == 'SET'
                       ? 'Số lượng thực tế (${p.baseUnit})'
                       : 'Số lượng ${operation == 'ADD' ? 'nhập thêm' : 'giảm bớt'} (${p.baseUnit})',
-                  border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                 ),
               ),
               const SizedBox(height: 10),
@@ -101,7 +100,6 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Lý do / Ghi chú',
                   hintText: 'VD: Nhập bổ sung, kiểm kê cuối ngày...',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                 ),
               ),
             ],
@@ -365,7 +363,6 @@ class _InventoryMarketScreenState extends State<InventoryMarketScreen> {
                             )
                           : null,
                       isDense: true,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     onChanged: (v) => setState(() => _searchQuery = v),
                   ),

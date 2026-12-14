@@ -348,7 +348,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   : 'Số điện thoại đã đăng ký *',
               hintText: _selectedChannel == 'email' ? 'VD: minhquang@gmail.com' : 'VD: 0987654321',
               prefixIcon: Icon(_selectedChannel == 'email' ? Icons.email_outlined : Icons.phone_outlined),
-              border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
             validator: (v) => Validators.required(
               v,
@@ -439,7 +438,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             hintText: '------',
             counterText: '',
             prefixIcon: Icon(Icons.key_outlined),
-            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
           ),
           onChanged: (v) {
             if (v.trim().length == 6) {
@@ -513,7 +511,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 icon: Icon(_obscureNewPass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                 onPressed: () => setState(() => _obscureNewPass = !_obscureNewPass),
               ),
-              border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
             validator: Validators.password,
           ),
@@ -529,7 +526,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 icon: Icon(_obscureConfirmPass ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                 onPressed: () => setState(() => _obscureConfirmPass = !_obscureConfirmPass),
               ),
-              border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
             ),
             validator: (v) => Validators.confirmPassword(v, _newPassCtrl.text),
           ),

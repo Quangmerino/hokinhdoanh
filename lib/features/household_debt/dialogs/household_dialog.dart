@@ -158,7 +158,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                     labelText: 'Tên Hộ gia đình / Khách hàng *',
                     hintText: 'VD: Hộ chú Hùng, Quán ăn chị Lan...',
                     prefixIcon: Icon(Icons.home_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: (v) => Validators.required(v, 'Vui lòng nhập tên hộ gia đình'),
                   onChanged: (v) {
@@ -174,7 +173,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                     labelText: 'Tên Chủ hộ *',
                     hintText: 'VD: Nguyễn Văn Hùng',
                     prefixIcon: Icon(Icons.person_outline),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: (v) => Validators.required(v, 'Vui lòng nhập tên chủ hộ'),
                   onChanged: (_) => _headEditedManually = true,
@@ -187,7 +185,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                     labelText: 'Số điện thoại (Zalo nhắc nợ)',
                     hintText: 'VD: 0912345678',
                     prefixIcon: Icon(Icons.phone_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: Validators.phone,
                 ),
@@ -197,7 +194,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Địa chỉ / Thôn / Xóm',
                     prefixIcon: Icon(Icons.location_on_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -212,7 +208,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                     labelText: 'Hạn mức cảnh báo công nợ',
                     prefixIcon: Icon(Icons.shield_outlined),
                     suffixText: 'VNĐ',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: (v) => Validators.nonNegativeCurrency(v, 'Hạn mức không hợp lệ'),
                 ),
@@ -232,7 +227,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                           decoration: const InputDecoration(
                             labelText: 'Dư nợ đầu kỳ',
                             suffixText: 'VNĐ',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           ),
                           validator: (v) => Validators.nonNegativeCurrency(v, 'Dư nợ không âm'),
                         ),
@@ -246,7 +240,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                           decoration: const InputDecoration(
                             labelText: 'Vỏ đang giữ',
-                            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           ),
                           validator: (v) => Validators.nonNegativeNumber(v, 'Không âm'),
                         ),
@@ -274,7 +267,6 @@ class _HouseholdDialogState extends State<_HouseholdDialog> {
                     labelText: 'Thành viên mua hộ (cách nhau bằng dấu phẩy)',
                     hintText: 'VD: Vợ chú Hùng, Con trai út',
                     prefixIcon: Icon(Icons.group_add_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                 ),
               ],

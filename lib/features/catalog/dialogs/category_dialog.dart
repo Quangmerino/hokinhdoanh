@@ -145,7 +145,6 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Thuộc danh mục cha',
                     prefixIcon: Icon(Icons.account_tree_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   items: [
                     const DropdownMenuItem<int?>(value: null, child: Text('-- Danh mục gốc (Cấp 1) --')),
@@ -165,7 +164,6 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                     labelText: 'Tên danh mục *',
                     hintText: 'VD: Bia nước ngọt, Lương thực...',
                     prefixIcon: const Icon(Icons.label_outline),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                     suffixIcon: _nameCtrl.text.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear, size: 18),
@@ -182,7 +180,6 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                   decoration: const InputDecoration(
                     labelText: 'Biểu tượng / Icon',
                     prefixIcon: Icon(Icons.emoji_emotions_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),

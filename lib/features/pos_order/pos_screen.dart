@@ -7,6 +7,7 @@ import '../../core/controllers/business_controller.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/vietqr_helper.dart';
 import '../../core/widgets/barcode_scanner_dialog.dart';
 import '../../core/widgets/modern_ui.dart';
 import '../../core/widgets/quick_amount_chips.dart';
@@ -134,9 +135,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
               decoration: InputDecoration(
                 labelText: 'Số lượng (${item.unitLabel})',
                 hintText: 'VD: 0.5, 2, 10...',
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -150,9 +148,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
               decoration: InputDecoration(
                 labelText: 'Đơn giá / ${item.unitLabel}',
                 suffixText: 'VNĐ',
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
               ),
             ),
           ],
@@ -300,14 +295,18 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
       _noteCtrl.clear();
       _containerOwedDelta = 0;
     });
+    final offlineNotice = ctrl.lastOfflineQueuedNotice;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          isSale
-              ? '🎉 Chốt đơn bán thành công! Tồn kho, sổ quỹ & sổ nợ đã được đồng bộ.'
-              : '🎉 Nhập kho thành công! Tồn kho & công nợ NCC đã được đồng bộ.',
+          offlineNotice ??
+              (isSale
+                  ? 'Chốt đơn bán thành công! Tồn kho, sổ quỹ & sổ nợ đã được đồng bộ.'
+                  : 'Nhập kho thành công! Tồn kho & công nợ NCC đã được đồng bộ.'),
         ),
-        backgroundColor: Colors.teal.shade700,
+        backgroundColor: offlineNotice != null
+            ? Colors.amber.shade800
+            : Colors.teal.shade700,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -419,12 +418,12 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                 children: [
                   Expanded(
                     child: SizedBox(
-                      height: 48,
+                      height: AppLayout.inputHeight,
                       child: TextField(
                         controller: _searchCtrl,
                         decoration: InputDecoration(
                           hintText: 'Tên hàng hoặc SKU',
-                          prefixIcon: const Icon(Icons.search, size: 18),
+                          prefixIcon: const Icon(Icons.search_rounded, size: 19),
                           suffixIcon: _searchQuery.isNotEmpty
                               ? IconButton(
                                   icon: const Icon(Icons.clear, size: 16),
@@ -434,28 +433,21 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                                   },
                                 )
                               : null,
-                          isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
+                            horizontal: 12,
                             vertical: 0,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
                           ),
                         ),
                         onChanged: _setSearch,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   SizedBox(
-                    height: 48,
+                    height: AppLayout.inputHeight,
                     child: FilledButton.tonalIcon(
                       style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                       ),
                       onPressed: () async {
                         final code = await showBarcodeScannerDialog(
@@ -902,9 +894,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Khách hàng / Hộ Gia Đình',
                   prefixIcon: Icon(Icons.family_restroom_outlined),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(12)),
-                  ),
                   isDense: true,
                 ),
                 items: [
@@ -943,9 +932,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Người đại diện trong hộ đi mua',
                     prefixIcon: Icon(Icons.person_outline),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                    ),
                     isDense: true,
                   ),
                   items: selectedHh.members
@@ -983,9 +969,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   decoration: const InputDecoration(
                     labelText: 'Chọn Nhà cung cấp nhập hàng',
                     prefixIcon: Icon(Icons.local_shipping_outlined),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(12)),
-                    ),
                     isDense: true,
                   ),
                   items: ctrl.suppliers
@@ -1084,9 +1067,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   color: isDark ? Colors.white70 : Colors.grey.shade700,
                   fontSize: 12,
                 ),
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
                 isDense: true,
               ),
               onChanged: (_) => setState(() {
@@ -1147,9 +1127,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
                   fontWeight: FontWeight.bold,
                   color: isDark ? Colors.tealAccent : Colors.teal.shade800,
                   fontSize: 12,
-                ),
-                border: const OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
                 ),
               ),
               onChanged: (_) => setState(() {}),
@@ -1338,6 +1315,109 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
               onSelectionChanged: (v) =>
                   setState(() => _paymentMethod = v.first),
             ),
+            if (isSale && _paymentMethod == 'BANK' && ctrl.posCart.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Builder(
+                builder: (context) {
+                  final store = ctrl.storeConfig;
+                  final cleanAcc = VietQrHelper.cleanAccountNumber(store.bankAccount);
+                  final qrAmount = _paidAmount > 0 ? _paidAmount : _finalTotal;
+                  final addInfo = 'Thanh toan don hang ${store.storeName}';
+                  final payload = cleanAcc.isNotEmpty
+                      ? VietQrHelper.buildEmvCoPayload(
+                          bankName: store.bankName,
+                          accountNumber: cleanAcc,
+                          amount: qrAmount,
+                          addInfo: addInfo,
+                        )
+                      : null;
+                  final semantic = context.appColors;
+
+                  if (payload == null) {
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: semantic.warningBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: semantic.warning.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        'Chưa cấu hình STK ngân hàng trong Cài đặt cửa hàng để hiện mã VietQR tại quầy.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    );
+                  }
+
+                  return Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: semantic.subtleSurface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: semantic.cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Mã VietQR tại quầy',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () {
+                                showDialog(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Quét VietQR thanh toán'),
+                                    content: ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 360),
+                                      child: VietQrCard(
+                                        payload: payload,
+                                        bankName: store.bankName,
+                                        accountNumber: cleanAcc,
+                                        accountHolder: store.bankHolder,
+                                        amount: qrAmount,
+                                        addInfo: addInfo,
+                                        qrSize: 230,
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(ctx),
+                                        child: const Text('Đóng'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                              label: const Text('Phóng to'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        VietQrCard(
+                          payload: payload,
+                          bankName: store.bankName,
+                          accountNumber: cleanAcc,
+                          accountHolder: store.bankHolder,
+                          amount: qrAmount,
+                          addInfo: addInfo,
+                          qrSize: 150,
+                          showDownloadButton: false,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
             const SizedBox(height: 10),
 
             TextField(
@@ -1345,9 +1425,6 @@ class _PosOrderScreenState extends State<PosOrderScreen> {
               decoration: const InputDecoration(
                 labelText: 'Ghi chú đơn hàng',
                 prefixIcon: Icon(Icons.note_outlined, size: 18),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
                 isDense: true,
               ),
             ),

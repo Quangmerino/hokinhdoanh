@@ -85,6 +85,34 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
+  Future<void> _syncPendingOffline() async {
+    final result = await ctrl.syncPendingQueue();
+    if (!mounted) return;
+    if (result.synced > 0 && result.failed == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã đồng bộ thành công ${result.synced} bản ghi lên máy chủ!',
+          ),
+        ),
+      );
+    } else if (result.failed > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã đồng bộ ${result.synced} bản ghi, còn ${result.failed} bản ghi chưa gửi được (${result.error ?? "kiểm tra lại mạng"}).',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openMorningReport() async {
+    await ctrl.openYesterdayMorningReport();
+    if (!mounted) return;
+    _open(4);
+  }
+
   Widget _screenAt(int index) {
     if (!_visited.contains(index)) return const SizedBox.shrink();
     return switch (index) {
@@ -254,6 +282,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   ctrl,
                   onOpenInventoryAlerts: () => _open(2, inventoryTab: 0),
                   onOpenMarketPrices: () => _open(2, inventoryTab: 1),
+                  onOpenMorningReport: _openMorningReport,
+                  onSyncPending: _syncPendingOffline,
                 ),
                 icon: Badge(
                   isLabelVisible: alertCount > 0,
@@ -392,17 +422,148 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1440),
-                      child: IndexedStack(
-                        index: _screen,
-                        sizing: StackFit.expand,
+                      child: Column(
                         children: [
-                          for (var index = 0;
-                              index < _destinations.length;
-                              index++)
-                            TickerMode(
-                              enabled: index == _screen,
-                              child: _screenAt(index),
+                          if (ctrl.pendingSyncCount > 0)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: semantic.warningBg,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: semantic.warning.withValues(alpha: 0.4),
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.cloud_off_rounded,
+                                    size: 18,
+                                    color: semantic.warning,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Có ${ctrl.pendingSyncCount} bản ghi chưa đồng bộ lên máy chủ (mất mạng).',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colors.onSurface,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 34),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                    onPressed: ctrl.isSyncingPending
+                                        ? null
+                                        : _syncPendingOffline,
+                                    icon: ctrl.isSyncingPending
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.cloud_upload_rounded,
+                                            size: 16,
+                                          ),
+                                    label: Text(
+                                      ctrl.isSyncingPending
+                                          ? 'Đang đồng bộ…'
+                                          : 'Đồng bộ ngay',
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                          if (ctrl.hasUnreadMorningReport && _screen != 4)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: semantic.infoBg,
+                                border: Border(
+                                  bottom: BorderSide(
+                                    color: semantic.info.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.wb_sunny_rounded,
+                                    size: 18,
+                                    color: semantic.warning,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Báo cáo 6h sáng (${ctrl.yesterdayMorningReport.displayDate}): '
+                                      'Doanh thu ${AppFormatters.formatVnd(ctrl.yesterdayMorningReport.totalRevenue)}'
+                                      '${ctrl.isOwner ? " · Lãi ròng ${AppFormatters.formatVnd(ctrl.yesterdayMorningReport.netProfit)}" : ""}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colors.onSurface,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.tonal(
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 34),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                    onPressed: _openMorningReport,
+                                    child: const Text(
+                                      'Xem báo cáo',
+                                      style: TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Ẩn thông báo',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: const Icon(Icons.close_rounded, size: 18),
+                                    onPressed: () => ctrl.markMorningReportRead(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Expanded(
+                            child: IndexedStack(
+                              index: _screen,
+                              sizing: StackFit.expand,
+                              children: [
+                                for (var index = 0;
+                                    index < _destinations.length;
+                                    index++)
+                                  TickerMode(
+                                    enabled: index == _screen,
+                                    child: _screenAt(index),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),

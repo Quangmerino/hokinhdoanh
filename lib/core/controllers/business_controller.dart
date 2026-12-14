@@ -60,6 +60,15 @@ class BusinessController extends ChangeNotifier {
   String? lastLoginIdentifier;
   bool rememberMePreference = true;
 
+  // Offline sync queue (lưu tạm bản ghi khi mất mạng để người dùng bấm đồng bộ)
+  List<Map<String, dynamic>> pendingSyncQueue = [];
+  bool isSyncingPending = false;
+  String? lastOfflineQueuedNotice;
+
+  // Báo cáo tổng kết ngày hôm trước (mỗi 6h sáng)
+  String? lastReadMorningReportDate;
+  DateTime Function() nowProvider = DateTime.now;
+
   // UI & Filter State
   String treeMode = 'category'; // 'category' or 'supplier'
   int? selectedCategoryId;
@@ -119,6 +128,8 @@ class BusinessController extends ChangeNotifier {
 
       lastLoginIdentifier = await _tokenStorage.getLastIdentifier();
       rememberMePreference = await _tokenStorage.getRememberMe();
+      pendingSyncQueue = await _tokenStorage.getPendingSyncQueue();
+      lastReadMorningReportDate = await _tokenStorage.getLastReadMorningReportDate();
 
       String? token = await _tokenStorage.getToken();
       UserModel? cachedUser = await _tokenStorage.getUser();
@@ -390,6 +401,8 @@ class BusinessController extends ChangeNotifier {
       cashTransactions = [];
       posCart = [];
       staffAccounts = [];
+      pendingSyncQueue = [];
+      await _tokenStorage.clearPendingSyncQueue();
       _serverFundBalance = null;
 
       selectedCategoryId = null;
@@ -577,11 +590,202 @@ class BusinessController extends ChangeNotifier {
       products.where((p) => p.isExpiringSoon).toList()
         ..sort((a, b) => (a.daysUntilExpiry ?? 999).compareTo(b.daysUntilExpiry ?? 999));
 
-  /// Tổng số thông báo chưa đọc (tồn < 10 + sắp hết HSD + bản tin giá thị trường)
+  /// Số bản ghi đang chờ đồng bộ lên máy chủ (do lưu lúc mất mạng)
+  int get pendingSyncCount => pendingSyncQueue.length;
+
+  /// Ngày hôm qua dạng YYYY-MM-DD
+  String get yesterdayIsoDate {
+    final y = nowProvider().subtract(const Duration(days: 1));
+    return '${y.year.toString().padLeft(4, '0')}-'
+        '${y.month.toString().padLeft(2, '0')}-'
+        '${y.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Sau 6h sáng hằng ngày, báo cáo tổng kết ngày hôm trước sẵn sàng
+  bool get isMorningReportReady => nowProvider().hour >= 6;
+
+  /// Có thông báo báo cáo 6h sáng chưa đọc hay không
+  bool get hasUnreadMorningReport =>
+      isAuthenticated &&
+      isMorningReportReady &&
+      lastReadMorningReportDate != yesterdayIsoDate;
+
+  DailyReportSummary computeDailySummary(String dateIso) {
+    final dayOrders = orders
+        .where((o) => o.dateStr.length >= 10 && o.dateStr.substring(0, 10) == dateIso)
+        .toList();
+    final daySales = dayOrders.where((o) => o.orderType == 'SALE').toList();
+    final dayPurchases = dayOrders.where((o) => o.orderType == 'PURCHASE').toList();
+    final dayCash = cashTransactions
+        .where((c) => c.dateStr.length >= 10 && c.dateStr.substring(0, 10) == dateIso)
+        .toList();
+
+    final totalRevenue = daySales.fold<int>(0, (s, o) => s + o.totalAmount);
+    final totalCogs = daySales.fold<int>(0, (s, o) => s + o.cogs);
+    final grossProfit = totalRevenue - totalCogs;
+    final operatingExpense = dayCash
+        .where((c) => c.flow == 'OUT' && c.category == 'OPERATING_EXPENSE')
+        .fold<int>(0, (s, c) => s + c.amount);
+    final netProfit = grossProfit - operatingExpense;
+    final newDebtAmount = daySales.fold<int>(0, (s, o) => s + o.debtAmount);
+    final debtCollectedAmount = dayCash
+        .where((c) => c.flow == 'IN' && c.category == 'DEBT_COLLECTION')
+        .fold<int>(0, (s, c) => s + c.amount);
+    final cashIn = dayCash
+        .where((c) => c.flow == 'IN' && c.method != 'BANK')
+        .fold<int>(0, (s, c) => s + c.amount);
+    final bankIn = dayCash
+        .where((c) => c.flow == 'IN' && c.method == 'BANK')
+        .fold<int>(0, (s, c) => s + c.amount);
+    final cashOut = dayCash
+        .where((c) => c.flow == 'OUT')
+        .fold<int>(0, (s, c) => s + c.amount);
+
+    return DailyReportSummary(
+      dateIso: dateIso,
+      saleOrderCount: daySales.length,
+      purchaseOrderCount: dayPurchases.length,
+      totalRevenue: totalRevenue,
+      totalCogs: totalCogs,
+      grossProfit: grossProfit,
+      operatingExpense: operatingExpense,
+      netProfit: netProfit,
+      newDebtAmount: newDebtAmount,
+      debtCollectedAmount: debtCollectedAmount,
+      cashIn: cashIn,
+      bankIn: bankIn,
+      cashOut: cashOut,
+      totalCurrentHouseholdDebt: totalHouseholdDebt,
+    );
+  }
+
+  DailyReportSummary get yesterdayMorningReport => computeDailySummary(yesterdayIsoDate);
+
+  DailyReportSummary get todayCashDrawerSummary =>
+      computeDailySummary(AppFormatters.todayIsoDate());
+
+  Future<void> markMorningReportRead() async {
+    lastReadMorningReportDate = yesterdayIsoDate;
+    await _tokenStorage.saveLastReadMorningReportDate(yesterdayIsoDate);
+    notifyListeners();
+  }
+
+  Future<void> openYesterdayMorningReport() async {
+    reportGranularity = 'DAY';
+    reportAnchorDate = yesterdayIsoDate;
+    lastReadMorningReportDate = yesterdayIsoDate;
+    await _tokenStorage.saveLastReadMorningReportDate(yesterdayIsoDate);
+    notifyListeners();
+  }
+
+  bool _isNetworkOrServerOfflineError(ApiException e) {
+    return e.statusCode == 0 || e.statusCode == 408 || e.statusCode >= 502;
+  }
+
+  Future<void> _enqueuePendingSync({
+    required String type,
+    required String summary,
+    required Map<String, dynamic> payload,
+  }) async {
+    pendingSyncQueue.add({
+      'id': '${DateTime.now().millisecondsSinceEpoch}_${pendingSyncQueue.length}',
+      'type': type,
+      'summary': summary,
+      'createdAt': DateTime.now().toIso8601String(),
+      'payload': payload,
+    });
+    await _tokenStorage.savePendingSyncQueue(pendingSyncQueue);
+    notifyListeners();
+  }
+
+  /// Đồng bộ toàn bộ bản ghi đang chờ lên máy chủ khi người dùng bấm "Đồng bộ ngay"
+  Future<({int synced, int failed, String? error})> syncPendingQueue() async {
+    if (isSyncingPending || pendingSyncQueue.isEmpty) {
+      return (synced: 0, failed: 0, error: null);
+    }
+    isSyncingPending = true;
+    notifyListeners();
+
+    int synced = 0;
+    int failed = 0;
+    String? lastErr;
+    final remaining = <Map<String, dynamic>>[];
+
+    try {
+      for (final item in List<Map<String, dynamic>>.from(pendingSyncQueue)) {
+        final type = item['type'] as String? ?? '';
+        final payload = Map<String, dynamic>.from(item['payload'] as Map? ?? {});
+        try {
+          if (type == 'ORDER_CHECKOUT') {
+            final rawItems = (payload['items'] as List? ?? [])
+                .whereType<Map>()
+                .map((m) => Map<String, dynamic>.from(m))
+                .toList();
+            await orderApi.checkout(
+              orderType: payload['orderType'] as String? ?? 'SALE',
+              items: rawItems,
+              discount: (payload['discount'] as num?)?.toInt() ?? 0,
+              paidAmount: (payload['paidAmount'] as num?)?.toInt() ?? 0,
+              paymentMethod: payload['paymentMethod'] as String? ?? 'CASH',
+              householdId: (payload['householdId'] as num?)?.toInt(),
+              buyerMemberName: payload['buyerMemberName'] as String?,
+              supplierId: (payload['supplierId'] as num?)?.toInt(),
+              containerOwedDelta: (payload['containerOwedDelta'] as num?)?.toInt() ?? 0,
+              note: payload['note'] as String? ?? '',
+              dateStr: payload['dateStr'] as String?,
+            );
+            synced++;
+          } else if (type == 'SUPPLIER_DEBT_PAY') {
+            await catalogApi.paySupplierDebt(
+              (payload['supplierId'] as num).toInt(),
+              amount: (payload['amount'] as num).toInt(),
+              note: payload['note'] as String? ?? '',
+              paymentMethod: payload['paymentMethod'] as String? ?? 'CASH',
+            );
+            synced++;
+          } else if (type == 'MANUAL_CASH') {
+            await cashflowApi.createCashTransaction(CashTxModel(
+              id: 0,
+              dateStr: payload['dateStr'] as String? ?? AppFormatters.todayIsoDate(),
+              flow: payload['flow'] as String? ?? 'OUT',
+              category: payload['category'] as String? ?? 'OPERATING_EXPENSE',
+              method: payload['method'] as String? ?? 'CASH',
+              amount: (payload['amount'] as num?)?.toInt() ?? 0,
+              note: payload['note'] as String? ?? '',
+            ));
+            synced++;
+          }
+        } on ApiException catch (e) {
+          failed++;
+          lastErr = e.message;
+          remaining.add(item);
+        } catch (e) {
+          failed++;
+          lastErr = e.toString();
+          remaining.add(item);
+        }
+      }
+
+      pendingSyncQueue = remaining;
+      await _tokenStorage.savePendingSyncQueue(pendingSyncQueue);
+      if (synced > 0) {
+        await refreshData();
+      }
+    } finally {
+      isSyncingPending = false;
+      notifyListeners();
+    }
+
+    return (synced: synced, failed: failed, error: lastErr);
+  }
+
+  /// Tổng số thông báo chưa đọc (tồn < 10 + sắp hết HSD + giá thị trường + báo cáo 6h sáng + chưa đồng bộ)
   int get totalAlertCount =>
       criticalLowStockProducts.length +
       expiringSoonProducts.length +
-      ((marketPriceFeed != null && !marketAlertRead) ? 1 : 0);
+      ((marketPriceFeed != null && !marketAlertRead) ? 1 : 0) +
+      (hasUnreadMorningReport ? 1 : 0) +
+      (pendingSyncCount > 0 ? 1 : 0);
 
   Future<void> setFontScale(double scale) async {
     fontScale = scale.clamp(1.0, 1.35);
@@ -1249,6 +1453,7 @@ class BusinessController extends ChangeNotifier {
         dateStr: dateStr,
       );
 
+      lastOfflineQueuedNotice = null;
       posCart.clear();
       // Đồng bộ lại toàn bộ tồn kho, công nợ, đơn hàng, dòng tiền chuẩn từ server
       await refreshData();
@@ -1257,6 +1462,39 @@ class BusinessController extends ChangeNotifier {
       }
       return null;
     } on ApiException catch (e) {
+      if (_isNetworkOrServerOfflineError(e)) {
+        final itemsPayload = posCart
+            .map((item) => {
+                  'productId': item.product.id,
+                  'quantity': item.qty,
+                  'isPack': item.usePackUnit,
+                  'price': item.customUnitPrice,
+                })
+            .toList();
+        await _enqueuePendingSync(
+          type: 'ORDER_CHECKOUT',
+          summary:
+              '${isSale ? "Đơn bán" : "Phiếu nhập"} (${AppFormatters.formatVnd(finalTotal)})',
+          payload: {
+            'orderType': posOrderType,
+            'items': itemsPayload,
+            'discount': clampedDiscount,
+            'paidAmount': paid,
+            'paymentMethod': paymentMethod,
+            'householdId': isSale ? householdId : null,
+            'buyerMemberName': isSale ? buyerMemberName : null,
+            'supplierId': isSale ? null : supplierId,
+            'containerOwedDelta': isSale ? containerOwedDelta : 0,
+            'note': note,
+            'dateStr': dateStr,
+          },
+        );
+        posCart.clear();
+        lastOfflineQueuedNotice =
+            'Mất mạng: Đã lưu tạm đơn (${AppFormatters.formatVnd(finalTotal)}) vào hàng đợi đồng bộ.';
+        notifyListeners();
+        return null;
+      }
       return e.message;
     } catch (e) {
       return 'Lỗi tạo đơn hàng: $e';
@@ -1450,9 +1688,44 @@ class BusinessController extends ChangeNotifier {
         ));
       }
 
+      lastOfflineQueuedNotice = null;
       await refreshData();
       return null;
     } on ApiException catch (e) {
+      if (_isNetworkOrServerOfflineError(e)) {
+        if (category == 'SUPPLIER_DEBT_PAY' && supplierId != null) {
+          await _enqueuePendingSync(
+            type: 'SUPPLIER_DEBT_PAY',
+            summary: 'Trả nợ NCC (${AppFormatters.formatVnd(amount)})',
+            payload: {
+              'supplierId': supplierId,
+              'amount': amount,
+              'note': resolvedNote,
+              'paymentMethod': method,
+            },
+          );
+        } else {
+          await _enqueuePendingSync(
+            type: 'MANUAL_CASH',
+            summary:
+                '${flow == "IN" ? "Phiếu thu" : "Phiếu chi"} (${AppFormatters.formatVnd(amount)})',
+            payload: {
+              'dateStr': fullDate,
+              'flow': flow,
+              'category': category,
+              'method': method,
+              'amount': amount,
+              'note': resolvedNote.isEmpty
+                  ? (flow == 'IN' ? 'Phiếu thu bổ sung' : 'Chi phí vận hành cửa hàng')
+                  : resolvedNote,
+            },
+          );
+        }
+        lastOfflineQueuedNotice =
+            'Mất mạng: Đã lưu tạm phiếu (${AppFormatters.formatVnd(amount)}) vào hàng đợi đồng bộ.';
+        notifyListeners();
+        return null;
+      }
       return e.message;
     } catch (e) {
       return 'Lỗi lưu phiếu thu chi: $e';

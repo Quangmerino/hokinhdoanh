@@ -9,3 +9,4 @@ export 'order_record_model.dart';
 export 'cash_tx_model.dart';
 export 'user_model.dart';
 export 'market_price_model.dart';
+export 'daily_report_summary.dart';

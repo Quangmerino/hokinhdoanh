@@ -161,7 +161,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
                       decoration: const InputDecoration(
                         labelText: 'Chọn Nhà cung cấp cần trả nợ',
                         prefixIcon: Icon(Icons.local_shipping_outlined),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                       ),
                       items: ctrl.suppliers.map((s) {
                         return DropdownMenuItem(
@@ -196,7 +195,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
                           ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
                           : (isDark ? Colors.red.shade300 : Colors.red.shade800),
                     ),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: (v) => Validators.positiveCurrency(v, 'Vui lòng nhập số tiền hợp lệ (> 0đ)'),
                   onChanged: (_) => setState(() {}),
@@ -238,7 +236,6 @@ class _ManualCashDialogState extends State<_ManualCashDialog> {
                         ? 'VD: Bán bao bì ve chai, thu tiền điện...'
                         : 'VD: Mua túi bóng, trả tiền điện tháng 5...',
                     prefixIcon: const Icon(Icons.edit_note_outlined),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   validator: (v) => Validators.required(v, 'Vui lòng nhập diễn giải lý do'),
                 ),

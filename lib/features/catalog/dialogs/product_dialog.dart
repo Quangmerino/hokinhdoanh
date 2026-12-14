@@ -243,7 +243,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                     labelText: 'Tên mặt hàng *',
                     hintText: 'VD: Nước ngọt Coca Cola 330ml, Gạo ST25...',
                     prefixIcon: const Icon(Icons.shopping_bag_outlined),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                     suffixIcon: _nameCtrl.text.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear, size: 18),
@@ -286,7 +285,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                         ),
                       ],
                     ),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -299,7 +297,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                     decoration: const InputDecoration(
                       labelText: 'Thuộc Danh mục *',
                       prefixIcon: Icon(Icons.category_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                     ),
                     items: ctrl.categories
                         .map((c) => DropdownMenuItem(
@@ -319,7 +316,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                     decoration: const InputDecoration(
                       labelText: 'Nhà cung cấp chính',
                       prefixIcon: Icon(Icons.local_shipping_outlined),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                     ),
                     items: [
                       const DropdownMenuItem<int>(value: 0, child: Text('-- Không gán NCC --')),
@@ -345,7 +341,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                           labelText: 'Đơn vị gốc *',
                           hintText: 'Cái, Kg...',
                           prefixIcon: Icon(Icons.straighten),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: (v) => Validators.required(v, 'Nhập đơn vị'),
                         onChanged: (_) => setState(() {}),
@@ -359,7 +354,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: const InputDecoration(
                           labelText: 'Tồn kho *',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: (v) => Validators.nonNegativeNumber(v, 'Không âm'),
                       ),
@@ -372,7 +366,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         decoration: const InputDecoration(
                           labelText: 'Cảnh báo ≤',
-                          border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: (v) => Validators.nonNegativeNumber(v, 'Không âm'),
                       ),
@@ -419,7 +412,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                               color: isDark ? Colors.white70 : Colors.grey.shade700,
                               fontSize: 12,
                             ),
-                            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           ),
                           validator: (v) => Validators.nonNegativeCurrency(v, 'Giá không hợp lệ'),
                           onChanged: (_) => setState(() {}),
@@ -443,7 +435,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                             color: isDark ? Colors.tealAccent : Colors.teal.shade800,
                             fontSize: 12,
                           ),
-                          border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                         ),
                         validator: (v) => Validators.nonNegativeCurrency(v, 'Giá không hợp lệ'),
                         onChanged: (_) => setState(() {}),
@@ -545,7 +536,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                             labelText: 'Tên đơn vị phụ *',
                             hintText: 'VD: Thùng, Két, Lốc, Hộp, Gói...',
                             isDense: true,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                           ),
                           validator: (v) {
                             if (!_enablePackUnit) return null;
@@ -605,7 +595,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                                       : '1 ${_packNameCtrl.text.isEmpty ? "ĐV phụ" : _packNameCtrl.text} = ? ${_unitCtrl.text.isEmpty ? "ĐV gốc" : _unitCtrl.text}',
                                   hintText: 'VD: 4, 6, 24...',
                                   isDense: true,
-                                  border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                                 ),
                                 validator: (v) {
                                   if (!_enablePackUnit) return null;
@@ -630,7 +619,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                                   labelText: 'Giá bán / ${_packNameCtrl.text.isEmpty ? "ĐV phụ" : _packNameCtrl.text}',
                                   suffixText: 'VNĐ',
                                   isDense: true,
-                                  border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
                                 ),
                                 validator: (v) {
                                   if (!_enablePackUnit) return null;
@@ -716,7 +704,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                             onPressed: () => setState(() => _expiryCtrl.clear()),
                           )
                         : const Icon(Icons.calendar_month, size: 18),
-                    border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                   onTap: () async {
                     final initial = DateTime.tryParse(_expiryCtrl.text) ??
@@ -742,7 +729,6 @@ class _ProductDialogState extends State<_ProductDialog> {
                     labelText: 'Ghi chú / Quy cách chi tiết',
                     hintText: 'VD: 24 lon x 330ml, HSD 12 tháng...',
                     prefixIcon: Icon(Icons.notes_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                   ),
                 ),
               ],
