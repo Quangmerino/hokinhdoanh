@@ -7,7 +7,7 @@
     "background_color": "#0F766E",
     "theme_color": "#0F766E",
     "description": "Ứng dụng quản lý bán hàng, tồn kho, công nợ hộ gia đình, VietQR và giá thị trường hàng ngày cho hộ kinh doanh.",
-    "orientation": "portrait-primary",
+    "lang": "vi",
     "prefer_related_applications": false,
     "icons": [
         {
