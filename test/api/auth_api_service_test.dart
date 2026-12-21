@@ -11,6 +11,7 @@ void main() {
   group('ApiClient & AuthApiService Tests', () {
     test('ApiConstants provides valid base URL and endpoints', () {
       expect(ApiConstants.baseUrl, contains('http'));
+      expect(ApiConstants.registerSendOtp, '/auth/register/send-otp');
       expect(ApiConstants.register, '/auth/register');
       expect(ApiConstants.login, '/auth/login');
       expect(ApiConstants.me, '/auth/me');
@@ -19,12 +20,27 @@ void main() {
       expect(ApiConstants.resetPassword, '/auth/recovery/reset-password');
     });
 
-    test('AuthApiService.register sends proper payload and parses response', () async {
+    test('AuthApiService.sendRegisterOtp & register send proper payload and parse response', () async {
       final mockClient = MockClient((request) async {
+        if (request.url.path.endsWith('/auth/register/send-otp')) {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['email'], 'test@gmail.com');
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'destination': 'te***t@gmail.com',
+              'message': 'Mã xác thực 6 chữ số đã được gửi tới Email của bạn.',
+              'simulatedOtp': '123456',
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         expect(request.url.path, contains('/auth/register'));
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         expect(body['phone'], '0987654321');
         expect(body['email'], 'test@gmail.com');
+        expect(body['otpCode'], '123456');
 
         return http.Response(
           jsonEncode({
@@ -36,7 +52,7 @@ void main() {
               'storeName': 'Tạp Hóa A',
               'phone': '0987654321',
               'email': 'test@gmail.com',
-              'recoveryChannel': 'sms',
+              'recoveryChannel': 'email',
               'createdAt': '2026-11-05T00:00:00.000Z',
             },
           }),
@@ -48,13 +64,17 @@ void main() {
       final apiClient = ApiClient(httpClient: mockClient);
       final service = AuthApiService(apiClient: apiClient);
 
+      final otpRes = await service.sendRegisterOtp(email: 'test@gmail.com', phone: '0987654321');
+      expect(otpRes['success'], isTrue);
+      expect(otpRes['destination'], 'te***t@gmail.com');
+
       final result = await service.register(
         fullName: 'Nguyễn Văn A',
         storeName: 'Tạp Hóa A',
         phone: '0987654321',
         email: 'test@gmail.com',
         password: 'password123',
-        recoveryChannel: 'sms',
+        otpCode: '123456',
       );
 
       expect(result['accessToken'], 'jwt_test_token_123');
@@ -138,7 +158,7 @@ void main() {
 
       final sendRes = await service.sendRecoveryOtp(
         identifier: '0987654321',
-        channel: 'sms',
+        channel: 'email',
       );
       expect(sendRes['simulatedOtp'], '654321');
 

@@ -27,8 +27,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final TextEditingController _newPassCtrl = TextEditingController();
   final TextEditingController _confirmPassCtrl = TextEditingController();
 
-  int _currentStep = 1; // 1: Select Channel & Identifier, 2: Enter OTP, 3: New Password
-  String _selectedChannel = 'sms'; // 'sms', 'email', 'whatsapp', 'facebook'
+  int _currentStep = 1; // 1: Nhập Email/SĐT, 2: Nhập OTP Email, 3: Đổi mật khẩu
   bool _obscureNewPass = true;
   bool _obscureConfirmPass = true;
   bool _isLoading = false;
@@ -78,7 +77,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
     final res = await widget.controller.requestPasswordRecovery(
       identifier: _identifierCtrl.text.trim(),
-      channel: _selectedChannel,
+      channel: 'email',
     );
 
     if (!mounted) return;
@@ -214,7 +213,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget _buildStepIndicator(bool isDark) {
     return Row(
       children: [
-        _buildStepBadge(1, 'Kênh gửi', _currentStep >= 1, _currentStep == 1, isDark),
+        _buildStepBadge(1, 'Tài khoản', _currentStep >= 1, _currentStep == 1, isDark),
         Expanded(child: Container(height: 2, color: _currentStep >= 2 ? const Color(0xFF0F766E) : Colors.grey.shade300)),
         _buildStepBadge(2, 'Nhập OTP', _currentStep >= 2, _currentStep == 2, isDark),
         Expanded(child: Container(height: 2, color: _currentStep >= 3 ? const Color(0xFF0F766E) : Colors.grey.shade300)),
@@ -253,105 +252,62 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     );
   }
 
-  // ================= STEP 1: CHỌN KÊNH & NHẬP THÔNG TIN =================
+  // ================= STEP 1: NHẬP TÀI KHOẢN & GỬI MÃ QUA EMAIL =================
   Widget _buildStep1ChannelSelection(bool isDark) {
-    final channels = [
-      {
-        'id': 'sms',
-        'title': 'Tin Nhắn SMS',
-        'desc': 'Gửi mã OTP 6 số qua số điện thoại di động',
-        'icon': Icons.sms_outlined,
-        'color': Colors.blue,
-      },
-      {
-        'id': 'email',
-        'title': 'Hộp Thư Gmail',
-        'desc': 'Gửi liên kết và mã xác nhận về hộp thư Gmail',
-        'icon': Icons.mail_outlined,
-        'color': Colors.redAccent,
-      },
-      {
-        'id': 'whatsapp',
-        'title': 'WhatsApp',
-        'desc': 'Nhận mã OTP qua ứng dụng tin nhắn WhatsApp',
-        'icon': Icons.chat_bubble_outline,
-        'color': Colors.green,
-      },
-      {
-        'id': 'facebook',
-        'title': 'Facebook / Messenger',
-        'desc': 'Hỗ trợ xác minh qua Facebook hoặc nhân viên CSKH',
-        'icon': Icons.facebook,
-        'color': Colors.indigo,
-      },
-    ];
-
     return Form(
       key: _step1FormKey,
       autovalidateMode: AutovalidateMode.onUserInteraction,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Chọn Kênh Nhận Mã Khôi Phục',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Hệ thống sẽ gửi mã bảo mật 6 số qua kênh bạn lựa chọn bên dưới để xác thực danh tính.',
-            style: TextStyle(fontSize: 13, color: isDark ? Colors.white70 : Colors.black54),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? Colors.teal.shade900.withValues(alpha: 0.3) : Colors.teal.shade50,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isDark ? Colors.teal.shade700 : Colors.teal.shade200,
+              ),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: Colors.teal.withValues(alpha: 0.15),
+                  child: const Icon(Icons.mail_outlined, color: Color(0xFF0F766E)),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Xác thực qua Hộp thư Email',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Hệ thống sẽ gửi mã bảo mật 6 chữ số tới hộp thư Email đã đăng ký của tài khoản.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
 
-          ...channels.map((ch) {
-            final isSelected = _selectedChannel == ch['id'];
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? (isDark ? Colors.teal.shade900.withValues(alpha: 0.3) : Colors.teal.shade50)
-                    : (isDark ? const Color(0xFF1E293B) : Colors.white),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: isSelected ? const Color(0xFF0F766E) : (isDark ? const Color(0xFF334155) : Colors.grey.shade300),
-                  width: isSelected ? 2 : 1,
-                ),
-              ),
-              child: ListTile(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                onTap: () => setState(() => _selectedChannel = ch['id'] as String),
-                leading: CircleAvatar(
-                  backgroundColor: (ch['color'] as Color).withValues(alpha: 0.15),
-                  child: Icon(ch['icon'] as IconData, color: ch['color'] as Color),
-                ),
-                title: Text(
-                  ch['title'] as String,
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: isSelected ? const Color(0xFF0F766E) : null),
-                ),
-                subtitle: Text(ch['desc'] as String, style: const TextStyle(fontSize: 11)),
-                trailing: Radio<String>(
-                  value: ch['id'] as String,
-                  groupValue: _selectedChannel,
-                  onChanged: (v) => setState(() => _selectedChannel = v!),
-                ),
-              ),
-            );
-          }),
-
-          const SizedBox(height: 12),
           TextFormField(
             controller: _identifierCtrl,
-            keyboardType: _selectedChannel == 'email' ? TextInputType.emailAddress : TextInputType.phone,
-            decoration: InputDecoration(
-              labelText: _selectedChannel == 'email'
-                  ? 'Địa chỉ Gmail đã đăng ký *'
-                  : 'Số điện thoại đã đăng ký *',
-              hintText: _selectedChannel == 'email' ? 'VD: minhquang@gmail.com' : 'VD: 0987654321',
-              prefixIcon: Icon(_selectedChannel == 'email' ? Icons.email_outlined : Icons.phone_outlined),
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'Email hoặc Số điện thoại đã đăng ký *',
+              hintText: 'VD: minhquang@gmail.com hoặc 0987654321',
+              prefixIcon: Icon(Icons.account_circle_outlined),
             ),
             validator: (v) => Validators.required(
               v,
-              _selectedChannel == 'email' ? 'Vui lòng nhập địa chỉ Gmail' : 'Vui lòng nhập số điện thoại',
+              'Vui lòng nhập Email hoặc Số điện thoại đã đăng ký',
             ),
           ),
           const SizedBox(height: 20),
@@ -363,7 +319,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               icon: _isLoading
                   ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                   : const Icon(Icons.send_outlined),
-              label: Text(_isLoading ? 'Đang gửi mã...' : 'Tiếp Tục & Gửi Mã Xác Nhận'),
+              label: Text(_isLoading ? 'Đang gửi mã...' : 'Gửi Mã Xác Nhận Qua Email'),
             ),
           ),
         ],
@@ -394,9 +350,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '🔔 [Mô phỏng ${_channelDisplayName(_selectedChannel)}]:',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      const Text(
+                        '🔔 [Chế độ Debug - Email OTP]:',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                       ),
                       Text(
                         'Mã OTP xác thực của bạn là: $_simulatedOtp',
@@ -423,7 +379,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Mã 6 chữ số đã được gửi qua ${_channelDisplayName(_selectedChannel)} đến: ${_destinationInfo ?? _identifierCtrl.text}',
+          'Nếu tài khoản "${_destinationInfo ?? _identifierCtrl.text}" tồn tại, mã 6 chữ số đã được gửi về hộp thư Email đã đăng ký (kiểm tra cả mục Spam).',
           style: TextStyle(fontSize: 13, color: isDark ? Colors.white70 : Colors.black54),
         ),
         const SizedBox(height: 20),
@@ -475,7 +431,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 8),
         TextButton(
           onPressed: () => setState(() => _currentStep = 1),
-          child: const Text('« Đổi kênh gửi hoặc SĐT / Email khác'),
+          child: const Text('« Nhập lại Email / SĐT khác'),
         ),
       ],
     );
@@ -544,19 +500,5 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ],
       ),
     );
-  }
-
-  String _channelDisplayName(String channel) {
-    switch (channel) {
-      case 'email':
-        return 'Gmail';
-      case 'whatsapp':
-        return 'WhatsApp';
-      case 'facebook':
-        return 'Facebook';
-      case 'sms':
-      default:
-        return 'SMS';
-    }
   }
 }

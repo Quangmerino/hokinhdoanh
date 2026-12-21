@@ -179,15 +179,5 @@ Widget _buildInfoRow(IconData icon, String label, String value, bool isDark) {
 }
 
 String _channelLabel(String channel) {
-  switch (channel.toLowerCase()) {
-    case 'email':
-      return '📧 Gmail / Email';
-    case 'whatsapp':
-      return '💬 WhatsApp';
-    case 'facebook':
-      return '🌐 Facebook Messenger';
-    case 'sms':
-    default:
-      return '📱 Tin nhắn SMS';
-  }
+  return '📧 Email xác thực';
 }

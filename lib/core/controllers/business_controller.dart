@@ -223,13 +223,31 @@ class BusinessController extends ChangeNotifier {
 
   String? _verifiedOtpCode;
 
+  Future<Map<String, dynamic>> sendRegisterOtp({
+    required String email,
+    String? phone,
+  }) async {
+    try {
+      final res = await authApi.sendRegisterOtp(email: email, phone: phone);
+      return {
+        'success': true,
+        'otp': res['simulatedOtp'] as String? ?? '',
+        'destination': (res['destination'] as String?) ?? email.trim().toLowerCase(),
+        'message': (res['message'] as String?) ?? '',
+      };
+    } catch (e) {
+      return {'success': false, 'error': _errText(e)};
+    }
+  }
+
   Future<String?> registerUser({
     required String fullName,
     required String phone,
     required String email,
     required String password,
     required String storeName,
-    String recoveryChannel = 'sms',
+    required String otpCode,
+    String recoveryChannel = 'email',
   }) async {
     try {
       final res = await authApi.register(
@@ -238,6 +256,7 @@ class BusinessController extends ChangeNotifier {
         email: email,
         password: password,
         storeName: storeName,
+        otpCode: otpCode,
         recoveryChannel: recoveryChannel,
       );
       await _startSession(res['user'] as UserModel, res['accessToken'] as String?, remember: true);
@@ -333,7 +352,7 @@ class BusinessController extends ChangeNotifier {
 
   Future<Map<String, dynamic>> requestPasswordRecovery({
     required String identifier,
-    required String channel,
+    String channel = 'email',
   }) async {
     try {
       final res = await authApi.sendRecoveryOtp(identifier: identifier, channel: channel);

@@ -8,6 +8,7 @@ class ApiConstants {
   static String get baseUrl => _envApiUrl.isNotEmpty ? _envApiUrl : liveProductionUrl;
 
   // Auth
+  static const String registerSendOtp = '/auth/register/send-otp';
   static const String register = '/auth/register';
   static const String login = '/auth/login';
   static const String me = '/auth/me';

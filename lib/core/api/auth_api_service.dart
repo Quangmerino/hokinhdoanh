@@ -21,14 +21,36 @@ class AuthApiService {
     };
   }
 
-  /// Đăng ký tài khoản chủ hộ kinh doanh
+  /// Gửi mã OTP 6 số tới Email để xác thực trước khi đăng ký
+  Future<Map<String, dynamic>> sendRegisterOtp({
+    required String email,
+    String? phone,
+  }) async {
+    final response = await apiClient.post(
+      ApiConstants.registerSendOtp,
+      body: {
+        'email': email.trim().toLowerCase(),
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      },
+    );
+    final map = response as Map<String, dynamic>;
+    return {
+      'success': map['success'] as bool? ?? true,
+      'destination': map['destination'] as String? ?? email.trim().toLowerCase(),
+      'message': map['message'] as String? ?? 'Mã xác thực đã được gửi tới Email của bạn.',
+      'simulatedOtp': map['simulatedOtp'] as String? ?? '',
+    };
+  }
+
+  /// Đăng ký tài khoản chủ hộ kinh doanh (kèm mã OTP Email)
   Future<Map<String, dynamic>> register({
     required String fullName,
     required String storeName,
     required String phone,
     required String email,
     required String password,
-    String recoveryChannel = 'sms',
+    required String otpCode,
+    String recoveryChannel = 'email',
   }) async {
     final response = await apiClient.post(
       ApiConstants.register,
@@ -38,6 +60,7 @@ class AuthApiService {
         'phone': phone.trim(),
         'email': email.trim().toLowerCase(),
         'password': password,
+        'otpCode': otpCode.trim(),
         'recoveryChannel': recoveryChannel,
       },
     );
@@ -93,10 +116,10 @@ class AuthApiService {
     await apiClient.delete('${ApiConstants.staff}/$staffId');
   }
 
-  /// Gửi OTP khôi phục mật khẩu. Máy chủ luôn trả phản hồi chung để không lộ tài khoản.
+  /// Gửi OTP khôi phục mật khẩu qua Email. Máy chủ luôn trả phản hồi chung để không lộ tài khoản.
   Future<Map<String, dynamic>> sendRecoveryOtp({
     required String identifier,
-    required String channel,
+    String channel = 'email',
   }) async {
     final response = await apiClient.post(
       ApiConstants.sendRecoveryOtp,
