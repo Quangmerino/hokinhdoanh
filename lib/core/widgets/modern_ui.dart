@@ -322,7 +322,7 @@ class ModernSectionHeader extends StatelessWidget {
     final colors = theme.colorScheme;
     final tint = iconColor ?? colors.primary;
 
-    return Row(
+    final headerContent = Row(
       children: [
         if (icon != null) ...[
           Container(
@@ -355,8 +355,34 @@ class ModernSectionHeader extends StatelessWidget {
             ],
           ),
         ),
-        ?trailing,
       ],
+    );
+
+    if (trailing == null) return headerContent;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 500) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              headerContent,
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: trailing!,
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: headerContent),
+            const SizedBox(width: 12),
+            trailing!,
+          ],
+        );
+      },
     );
   }
 }

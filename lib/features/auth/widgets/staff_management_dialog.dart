@@ -178,11 +178,26 @@ class _StaffManagementDialogState extends State<_StaffManagementDialog> {
                   ...widget.ctrl.staffAccounts.map((s) => ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
+                        minLeadingWidth: 32,
+                        horizontalTitleGap: 10,
                         leading: const CircleAvatar(radius: 16, child: Icon(Icons.person_outline, size: 18)),
-                        title: Text(s.fullName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        subtitle: Text('SĐT: ${s.phone} • Quyền: Người bán', style: const TextStyle(fontSize: 11)),
+                        title: Text(
+                          s.fullName,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          'SĐT: ${s.phone} • Quyền: Người bán',
+                          style: const TextStyle(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         trailing: IconButton(
                           tooltip: 'Thu hồi quyền truy cập',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                          padding: EdgeInsets.zero,
                           icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
                           onPressed: () async {
                             final err = await widget.ctrl.deleteStaffAccount(s.id);

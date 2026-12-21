@@ -528,4 +528,65 @@ void main() {
     expect(ctrl.reportGranularity, 'DAY');
     expect(ctrl.reportAnchorDate, '2026-12-13');
   });
+
+  testWidgets('Supplier cards keep ample text width without vertical text squishing', (
+    tester,
+  ) async {
+    final ctrl = BusinessController();
+    addTearDown(ctrl.dispose);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    ctrl.currentUser = const UserModel(
+      id: 1,
+      fullName: 'Chủ Hộ',
+      phone: '0901234567',
+      email: 'owner@shop.vn',
+      storeName: 'Tạp Hóa A',
+      role: 'OWNER',
+      createdAt: '2026-12-01',
+    );
+    ctrl.categories = [
+      const CategoryNode(id: 1, name: 'Đồ uống', icon: '🥤', materializedPath: '/1/'),
+    ];
+    ctrl.suppliers = [
+      const SupplierModel(
+        id: 1,
+        name: 'Công Ty Phân Phối Bia Nước Ngọt Miền Bắc',
+        phone: '0987654321',
+        payableDebt: 15500000,
+        categoryIds: [1],
+      ),
+    ];
+
+    for (final size in const [Size(320, 760), Size(1024, 900)]) {
+      tester.view.physicalSize = size;
+      for (final mode in const ['category', 'supplier']) {
+        ctrl.treeMode = mode;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(Brightness.light),
+            home: Scaffold(
+              body: CatalogScreen(controller: ctrl, onSwitchToPos: () {}),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final nameFinder = find.text('Công Ty Phân Phối Bia Nước Ngọt Miền Bắc');
+        await tester.scrollUntilVisible(
+          nameFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(nameFinder, findsOneWidget);
+        final textBox = tester.getSize(nameFinder);
+        // Supplier name must have generous horizontal width (>= 140px), never squished to a narrow vertical column
+        expect(textBox.width, greaterThanOrEqualTo(140));
+        expect(textBox.height, lessThan(60));
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
 }

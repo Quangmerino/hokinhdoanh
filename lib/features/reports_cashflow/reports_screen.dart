@@ -208,14 +208,17 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                     return ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
+                      minLeadingWidth: 36,
+                      horizontalTitleGap: 10,
                       onTap: () => showOrderReceiptDialog(context, ctrl, o),
                       leading: CircleAvatar(
+                        radius: 18,
                         backgroundColor: isSale
                             ? (isDark ? Colors.teal.shade900 : Colors.teal.shade100)
                             : (isDark ? Colors.indigo.shade900 : Colors.indigo.shade100),
                         child: Icon(
                           isSale ? Icons.receipt_long : Icons.move_to_inbox,
-                          size: 18,
+                          size: 17,
                           color: isSale
                               ? (isDark ? Colors.tealAccent : Colors.teal.shade800)
                               : (isDark ? Colors.indigoAccent : Colors.indigo.shade800),
@@ -224,6 +227,8 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                       title: Text(
                         '${isSale ? "Đơn bán" : "Phiếu nhập"} #${o.id} • ${AppFormatters.formatVnd(o.totalAmount)}',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
                         '${o.dateStr} • ${o.description}',
@@ -279,7 +284,10 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                     return ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
+                      minLeadingWidth: 36,
+                      horizontalTitleGap: 10,
                       leading: CircleAvatar(
+                        radius: 18,
                         backgroundColor: isIn
                             ? (isDark ? Colors.green.shade900 : Colors.green.shade100)
                             : (isDark ? Colors.red.shade900 : Colors.red.shade100),
@@ -293,8 +301,18 @@ class _ReportsCashflowScreenState extends State<ReportsCashflowScreen> {
                           ),
                         ),
                       ),
-                      title: Text(tx.note, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                      subtitle: Text('${tx.dateStr} • ${tx.method == "BANK" ? "Chuyển khoản" : "Tiền mặt"}'),
+                      title: Text(
+                        tx.note,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${tx.dateStr} • ${tx.method == "BANK" ? "Chuyển khoản" : "Tiền mặt"}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                       trailing: Text(
                         '${isIn ? "+" : "-"}${AppFormatters.formatVnd(tx.amount)}',
                         style: TextStyle(

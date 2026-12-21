@@ -192,6 +192,8 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                   ...filteredHouseholds.map((h) {
                     final isSelected = selectedHh?.id == h.id;
                     return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                       selected: isSelected,
                       selectedTileColor: isDark ? Colors.teal.shade900.withValues(alpha: 0.3) : Colors.teal.shade50,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -200,8 +202,18 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                         _lastLoadedLedgerHhId = h.id;
                         ctrl.loadHouseholdLedger(h.id);
                       },
-                      title: Text(h.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('Chủ hộ: ${h.headName} • SĐT: ${h.phone.isEmpty ? "---" : h.phone}'),
+                      title: Text(
+                        h.name,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        'Chủ hộ: ${h.headName} • SĐT: ${h.phone.isEmpty ? "---" : h.phone}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -213,6 +225,7 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                                 h.currentDebt > 0 ? AppFormatters.formatVnd(h.currentDebt) : 'Hết nợ',
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
+                                  fontSize: 12.5,
                                   color: h.currentDebt > 0 ? Colors.deepOrange : Colors.green,
                                 ),
                               ),
@@ -221,10 +234,12 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                             ],
                           ),
                           if (h.currentDebt > 0 || h.containerOwed > 0) ...[
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 2),
                             IconButton(
                               tooltip: 'Thu nợ nhanh',
                               visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(Icons.payments_outlined, size: 18, color: Colors.teal),
                               onPressed: () => showCollectDebtDialog(context, ctrl, h),
                             ),
@@ -266,17 +281,26 @@ class _HouseholdDebtScreenState extends State<HouseholdDebtScreen> {
                           ),
                           IconButton(
                             tooltip: 'Tải lại lịch sử công nợ',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            padding: EdgeInsets.zero,
                             icon: const Icon(Icons.refresh, size: 18),
                             onPressed: () => ctrl.loadHouseholdLedger(selectedHh.id),
                           ),
                           IconButton(
                             tooltip: 'Sửa thông tin hộ',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            padding: EdgeInsets.zero,
                             icon: const Icon(Icons.edit_outlined, size: 18),
                             onPressed: () => showHouseholdDialog(context, ctrl, editHh: selectedHh),
                           ),
                           if (ctrl.isOwner)
                             IconButton(
                               tooltip: 'Xóa hộ gia đình',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                              padding: EdgeInsets.zero,
                               icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
                               onPressed: () => _confirmDeleteHousehold(selectedHh),
                             ),

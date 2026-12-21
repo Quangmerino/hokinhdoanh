@@ -336,43 +336,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           style: TextStyle(fontSize: 12, color: Colors.grey),
                         )
                       else
-                        ...filteredSuppliers.map((s) => ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: const CircleAvatar(child: Text('🚚')),
-                              title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                              subtitle: Text(
-                                'SĐT: ${s.phone.isEmpty ? "---" : s.phone} • Nợ phải trả: ${AppFormatters.formatVnd(s.payableDebt)}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (ctrl.isOwner) ...[
-                                    IconButton(
-                                      tooltip: 'Sổ công nợ NCC',
-                                      icon: const Icon(Icons.receipt_long_outlined, size: 18, color: Colors.indigo),
-                                      onPressed: () => showSupplierLedgerDialog(context, ctrl, s),
-                                    ),
-                                    if (s.payableDebt > 0)
-                                      TextButton.icon(
-                                        onPressed: () => showPaySupplierDebtDialog(context, ctrl, s),
-                                        icon: const Icon(Icons.payments_outlined, size: 16),
-                                        label: const Text('Trả nợ'),
-                                      ),
-                                    IconButton(
-                                      tooltip: 'Sửa nhà cung cấp',
-                                      icon: const Icon(Icons.edit_outlined, size: 18),
-                                      onPressed: () => showSupplierDialog(context, ctrl, editSupplier: s),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Xóa nhà cung cấp',
-                                      icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                      onPressed: () => _confirmDeleteSupplier(s),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            )),
+                        ...filteredSuppliers.map((s) => _buildSupplierCard(context, s)),
                     ],
                   ),
                 ),
@@ -887,11 +851,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
         children: [
           ListTile(
             dense: true,
+            contentPadding: const EdgeInsets.only(left: 12, right: 4),
+            minLeadingWidth: 24,
+            horizontalTitleGap: 10,
             onTap: () => ctrl.selectTreeFilter(categoryId: cat.id, supplierId: null),
             leading: Text(cat.icon, style: const TextStyle(fontSize: 18)),
             title: Text(
               '${cat.name} ($prodCount SP)',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
             trailing: Row(
@@ -900,11 +868,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 if (directSups.isNotEmpty || children.isNotEmpty)
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    padding: EdgeInsets.zero,
                     icon: Icon(isExp ? Icons.expand_less : Icons.expand_more, size: 18),
                     onPressed: () => ctrl.toggleNodeExpand(nodeKey),
                   ),
                 PopupMenuButton<String>(
                   tooltip: 'Thao tác danh mục',
+                  padding: EdgeInsets.zero,
                   icon: const Icon(Icons.more_vert, size: 18),
                   onSelected: (action) {
                     if (action == 'add_child') {
@@ -982,16 +953,25 @@ class _CatalogScreenState extends State<CatalogScreen> {
     );
   }
 
-  Widget _buildSupplierTreeNode(BuildContext context, SupplierModel sup) {
+  Widget _buildSupplierCard(
+    BuildContext context,
+    SupplierModel sup, {
+    bool selectable = false,
+    bool showCategories = false,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isSelected = ctrl.selectedSupplierId == sup.id && ctrl.selectedCategoryId == null;
-    final supCats = ctrl.categories.where((c) => sup.categoryIds.contains(c.id)).toList();
+    final isSelected =
+        selectable && ctrl.selectedSupplierId == sup.id && ctrl.selectedCategoryId == null;
+    final supCats = showCategories
+        ? ctrl.categories.where((c) => sup.categoryIds.contains(c.id)).toList()
+        : const <CategoryNode>[];
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: isSelected
             ? (isDark ? Colors.indigo.shade900.withValues(alpha: 0.5) : Colors.indigo.shade50)
-            : (isDark ? const Color(0xFF152238) : Colors.white),
+            : (isDark ? const Color(0xFF152238) : Colors.grey.shade50),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(
@@ -1001,46 +981,183 @@ class _CatalogScreenState extends State<CatalogScreen> {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: ListTile(
-        dense: true,
-        onTap: () => ctrl.selectTreeFilter(categoryId: null, supplierId: sup.id),
-        leading: const Text('🚚', style: TextStyle(fontSize: 18)),
-        title: Text(sup.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-        subtitle: Text(
-          '${sup.phone.isEmpty ? "Chưa có SĐT" : sup.phone} • Nợ: ${AppFormatters.formatVnd(sup.payableDebt)}'
-          '${supCats.isNotEmpty ? "\n${supCats.map((c) => "${c.icon} ${c.name}").join(" • ")}" : ""}',
-          style: TextStyle(fontSize: 11, color: isDark ? Colors.grey.shade400 : Colors.grey.shade700),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (ctrl.isOwner) ...[
-              IconButton(
-                tooltip: 'Sổ công nợ NCC',
-                icon: const Icon(Icons.receipt_long_outlined, size: 18, color: Colors.indigo),
-                onPressed: () => showSupplierLedgerDialog(context, ctrl, sup),
-              ),
-              if (sup.payableDebt > 0)
-                IconButton(
-                  tooltip: 'Trả nợ NCC',
-                  icon: const Icon(Icons.payments_outlined, size: 18, color: Colors.teal),
-                  onPressed: () => showPaySupplierDebtDialog(context, ctrl, sup),
+        child: InkWell(
+          onTap: selectable
+              ? () => ctrl.selectTreeFilter(categoryId: null, supplierId: sup.id)
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.indigo.shade900.withValues(alpha: 0.6)
+                            : Colors.indigo.shade50,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text('🚚', style: TextStyle(fontSize: 18)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sup.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'SĐT: ${sup.phone.isEmpty ? "---" : sup.phone}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Nợ phải trả: ${AppFormatters.formatVnd(sup.payableDebt)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: sup.payableDebt > 0
+                                  ? (isDark ? Colors.orangeAccent : Colors.deepOrange.shade700)
+                                  : (isDark ? Colors.tealAccent : Colors.teal.shade700),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (supCats.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              supCats.map((c) => '${c.icon} ${c.name}').join(' • '),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? Colors.grey.shade400 : Colors.grey.shade700,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (ctrl.isOwner)
+                      PopupMenuButton<String>(
+                        tooltip: 'Thao tác nhà cung cấp',
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.more_vert, size: 18),
+                        onSelected: (action) {
+                          if (action == 'ledger') {
+                            showSupplierLedgerDialog(context, ctrl, sup);
+                          } else if (action == 'pay') {
+                            showPaySupplierDebtDialog(context, ctrl, sup);
+                          } else if (action == 'edit') {
+                            showSupplierDialog(context, ctrl, editSupplier: sup);
+                          } else if (action == 'delete') {
+                            _confirmDeleteSupplier(sup);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'ledger',
+                            child: Row(
+                              children: [
+                                Icon(Icons.receipt_long_outlined, size: 18, color: Colors.indigo),
+                                SizedBox(width: 8),
+                                Text('Sổ công nợ NCC'),
+                              ],
+                            ),
+                          ),
+                          if (sup.payableDebt > 0)
+                            const PopupMenuItem(
+                              value: 'pay',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.payments_outlined, size: 18, color: Colors.teal),
+                                  SizedBox(width: 8),
+                                  Text('Trả nợ NCC'),
+                                ],
+                              ),
+                            ),
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit_outlined, size: 18),
+                                SizedBox(width: 8),
+                                Text('Sửa nhà cung cấp'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                SizedBox(width: 8),
+                                Text('Xóa nhà cung cấp', style: TextStyle(color: Colors.red)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
-              IconButton(
-                tooltip: 'Sửa nhà cung cấp',
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                onPressed: () => showSupplierDialog(context, ctrl, editSupplier: sup),
-              ),
-              IconButton(
-                tooltip: 'Xóa nhà cung cấp',
-                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                onPressed: () => _confirmDeleteSupplier(sup),
-              ),
-            ],
-          ],
+                if (ctrl.isOwner) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () => showSupplierLedgerDialog(context, ctrl, sup),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                        label: const Text('Sổ nợ', style: TextStyle(fontSize: 12)),
+                      ),
+                      if (sup.payableDebt > 0)
+                        FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: () => showPaySupplierDebtDialog(context, ctrl, sup),
+                          icon: const Icon(Icons.payments_outlined, size: 15),
+                          label: const Text('Trả nợ', style: TextStyle(fontSize: 12)),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
-      ),
       ),
     );
+  }
+
+  Widget _buildSupplierTreeNode(BuildContext context, SupplierModel sup) {
+    return _buildSupplierCard(context, sup, selectable: true, showCategories: true);
   }
 }
